@@ -1,0 +1,15 @@
+{
+  "name": "dropkey",
+  "private": true,
+  "workspaces": [
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "judge": "sh scripts/judge.sh",
+    "test": "node --experimental-strip-types --test apps/web/*.test.mjs",
+    "build": "npm run build -w apps/web"
+  }
+}

@@ -1,0 +1,18 @@
+@import "tailwindcss";
+body { background:#f3f2ee; color:#0f172a; font: 16px/1.5 "Plus Jakarta Sans",system-ui,sans-serif }
+span {color:#047857}
+small {display:block;font-weight:500;font-size:14px}
+button,.panel,article {background:#faf9f6;border:1px solid #cccac3;border-radius:20px;padding:clamp(14px,2vw,26px)}
+button {display:flex;align-items:center;gap:16px;text-align:left;font-weight:700;cursor:pointer}
+button[aria-pressed=true] {background:#eaf6f0;box-shadow:inset 0 0 0 2px #047857}
+input:not([type=checkbox]),select {width:100%;display:block;border:1px solid #767676;border-radius:10px;padding:12px;margin-top:5px}
+input[type=checkbox] {width:20px;height:20px;vertical-align:middle;accent-color:#047857}
+output,h2,input,select {font-family:"JetBrains Mono",monospace;font-variant-numeric:tabular-nums}
+output,article {overflow-wrap:anywhere}
+article {margin:16px auto;max-width:440px;background:#eaf6f0;color:#045b43;padding-block:48px;box-shadow:0 12px 24px #0f172a0a}
+article[data-kind="1"] {background:#faf9f6;color:#1d4ed8}
+article[data-kind="2"] {background:#0b1324;color:#fb7185}
+article[data-kind="3"] {background:#111827;color:#fbbf24}
+h2 {font-size:clamp(26px,4vw,42px);font-weight:700;margin:24px auto}
+article p {margin-top:12px}
+@media(max-width:640px){button{display:block}button img{margin-bottom:8px}}

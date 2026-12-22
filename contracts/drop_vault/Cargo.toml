@@ -1,0 +1,10 @@
+[package]
+name = "drop_vault"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+soroban-sdk.workspace = true
+blend_adapter = { path = "../blend_adapter" }
+pq_admin = { path = "../pq_admin" }
