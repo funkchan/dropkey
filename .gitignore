@@ -6,3 +6,6 @@ target/
 next-env.d.ts
 .stellar/
 .DS_Store
+!.env.example
+apps/web/public/stellar.mjs
+integrations/sponsor.mjs

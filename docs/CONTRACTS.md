@@ -1,21 +1,22 @@
-# Proposed Soroban v1 contract
+# Dropkey vault · Phase 2
 
-Rust client traits and contract types in [drop_vault](../contracts/drop_vault/src/lib.rs), [pq_admin](../contracts/pq_admin/src/lib.rs) and [blend_adapter](../contracts/blend_adapter/src/lib.rs) define the wire types. These are design commitments pending SDK compilation and host tests.
+[Vault implementation](../contracts/drop_vault/src/lib.rs) and [SAC lifecycle tests](../contracts/drop_vault/tests/lifecycle.rs). The following describes intended behavior pending a successful SDK build and testnet run.
 
 ## Lifecycle
 
-- Vault constructor `__constructor(verifier: Address, adapter: Option<Address>)` fixes immutable dependencies. Adapter constructor `__constructor(vault: Address, pool: Address)` binds one pool and one caller. Predict the vault address before adapter deployment. No upgrade or administrative withdrawal entrypoint in v1.
-- Instance storage holds NextId (starts at 1, checked increment, never reused), Verifier and Adapter. Persistent Record(id) holds Drop. Persistent Claimed(id, address) holds true. Extend instance, code and claim markers through expiry plus recovery time. Restore archived entries before settlement. Never interpret an archived marker as permission to reclaim.
-- create requires creator authorization over all terms and nested transfer. Check positive amount, nonzero slots, checked i128 product, future ledger expiry in Unix milliseconds, supported precision and actual received balance delta. Accept seven-decimal SAC assets, identify by address, never symbol. Metadata hash is SHA-256 of exact UTF-8 metadata bytes. Keep personal details off-chain. A single slot is a single transfer. Shared drops have equal slots. CSV rows with private recipients or unequal amounts become separate independently funded drops.
-- claim requires claimant authorization. Check Open, ledger time strictly before expiry, unused claimant and all configured gates. A claimant address can claim once per drop. This cannot guarantee one person per claim. Mark claimed and decrement remaining and units before external settlement. Last claim sets Filled. Transfer actual proceeds only to claimant. Return paid stroops.
-- clawback requires creator authorization for early cancellation and post-expiry recovery alike. Require Open and remaining > 0. Enforce the PQ policy below on both paths. Set Returned, clear remaining and units, settle all residual units to the stored creator and return actual stroops. No automatic refund at expiry.
-- Abort the whole transaction on any failed check or subcall. Guard mutations during external calls. get returns None for missing IDs. has_claimed reads the persistent marker. Index events by contract, ledger, transaction and event index.
+- Constructor takes one to three trusted seven-decimal SAC addresses. The deployment script derives them from asset identifiers. Never deploy with arbitrary token contracts. No admin withdrawal or upgrade entrypoint.
+- The instance stores Assets, NextId and the mutation lock. Persistent Record(id), Claimed(id, address), Count(creator) and Owned(creator, index) back get, has_claimed, count and owned. Archived data must be restored before use. Automatic TTL maintenance is not included.
+- create requires creator authorization over all terms and the nested SAC transfer. Per-slot amount and count must be positive. Funding is checked i128 multiplication. The vault checks the received balance delta. Metadata is SHA-256 of UTF-8 note bytes. The occasion field is 0 for cash, 1 for payouts, 2 for giveaways and 3 for rewards.
+- A multi-slot link permits any holder to claim once per address. It is not a recipient list or a one-person guarantee. Fund separate private links to earmark individual payments.
+- claim requires claimant authorization, all configured proofs, unexpired Open state and an unused address. Only the authenticated claimant receives the amount. The final slot marks Filled.
+- Phase 2 accepts whole-second Unix expiries encoded in milliseconds. The vault converts ledger seconds to milliseconds with checked multiplication. At equality, claim stops and only the creator can claw back residual funds. No early cancellation. Return marks Returned and clears remaining slots and units.
+- Mutations run under an instance lock, update settlement state before payout, and fail atomically on transfer or authorization errors. Blend terms, PQ keys and unsolicited clawback proofs fail closed.
 
-| Event topics | Data tuple |
+| Event topics | Data fields |
 | --- | --- |
-| created, id, creator | asset, per_slot, slots, expires_ms, metadata_hash, blend, pq_enabled |
-| claimed, id, claimant | asset, paid, units_burned, remaining |
-| returned, id, creator | asset, paid, units_burned, early |
+| DropCreated, id, creator | asset, per_slot, slots, expires_ms, metadata_hash |
+| DropClaimed, id, claimant | asset, paid, remaining |
+| DropClawedBack, id, creator | asset, paid |
 
 ## Claim gates
 
@@ -23,11 +24,13 @@ An absent link key and absent code hash explicitly mean public first-come access
 
 For code-gated claims, use a high-entropy random 32-byte code delivered separately. The client uses it as an Ed25519 seed. Store SHA-256 of the raw public key as code_hash. The secret_preimage argument carries that public key and a signature over the same tuple with Symbol("dropkey_code_v1"). Verify both hash and signature. This keeps the reusable secret out of transaction history for multi-winner drops. Short human passwords permit offline guessing and are excluded. Require both proofs when both gates are configured. Reject unexpected proofs.
 
-## Clawback authorization
+The browser creates private links. The separate optional code proof is currently contract-only. The fragment is a bearer secret. Never share it with a link preview service or include it in logs. Observing a signed transaction does not reveal the seed.
+
+## Phase 3 proposal · Clawback authorization
 
 The vault reconstructs Clawback from network ID, current contract, stored state, id and the proof deadline. Require ledger time ≤ valid_until_ms. Sign the Soroban SCVal XDR of that struct with ML-DSA-65 and ASCII context dropkey.clawback.v1. The verifier must invoke Protocol 30 verify_sig_ml_dsa_65 through the pinned SDK and abort on failure. Reject a missing proof for a stored key or an unsolicited proof without one. Terminal status prevents reuse. A changed remaining count invalidates stale signatures. Never accept a caller-selected verifier or replacement key.
 
-## Settlement
+## Phase 3 proposal · Settlement
 
 Without Blend, units equal stroops. With Blend, require supports(asset), supply the exact principal and credit only measured newly minted units to this id. Reject fewer units than slots. Redeem floor(units / remaining) per claim, all residual units on close. Verify exact units burned and actual positive vault balance delta against adapter output. Reject partial or illiquid redemptions atomically. If the pool cannot support exact unit accounting, leave that reserve disabled. Quote is indicative only. Yield follows the redeemed shares to the recipient or returning creator. Disclose loss and liquidity risk before funding. Never subsidize a shortfall from another drop.
 

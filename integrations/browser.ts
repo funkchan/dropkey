@@ -1,0 +1,104 @@
+import { StellarWalletsKit as wallets } from "@creit.tech/stellar-wallets-kit/sdk";
+import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
+import { SmartAccountKit, IndexedDBStorage } from "smart-account-kit";
+import QRCode from "qrcode";
+import type { Chain, Config, DropState } from "../apps/web/lib/api.ts";
+import { Keypair, TransactionBuilder, addr, claimArgs, confirmed, createArgs, empty,
+  i128, network, prepared, read, server, simulate, submit, u32, u64, url, xdr, scValToNative } from "./chain.ts";
+
+let initialized=false;
+export function connect(config:Config):Chain {
+  const {vault,tokens,wasm,verifier}=config;
+  let kit:SmartAccountKit|undefined;
+  const relay=location.origin+"/api/channels";
+  async function signed(owner:string,method:string,args:xdr.ScVal[]){
+    const tx=await prepared(owner,vault,method,args);
+    const {signedTxXdr}=await wallets.signTransaction(tx.toXdr(),{networkPassphrase:network,address:owner});
+    const signed=TransactionBuilder.fromXdr(signedTxXdr,network);
+    if(!signed.hash().every((byte:number,i:number)=>byte===tx.hash()[i]))throw Error("Wallet changed transaction");
+    return submit(signed);
+  }
+  async function sponsored(target:string,method:string,args:xdr.ScVal[]){
+    if(!kit)throw Error("Connect a passkey first.");
+    const {func,result}=await simulate(target,method,args);
+    if(result.auth.length!==1)throw Error("Unexpected authorization count");
+    const auth=await kit.signAuthEntry(result.auth[0].toXdr("base64"),{
+      contextRuleIds:[0], expiration:(await server.getLatestLedger()).sequence+100
+    });
+    const res=await fetch(relay,{method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({func:func.toXdr("base64"),auth:[auth]})});
+    if(!res.ok)throw Error("Sponsorship unavailable or transaction declined.");
+    return confirmed((await res.json()).hash);
+  }
+  async function get(id:bigint){
+    const d=await read(vault,"get",u64(id)) as Omit<DropState,"id">|undefined;
+    if(!d)throw Error("Drop not found on this deployment.");
+    return {...d,id};
+  }
+  return {
+    async wallet(){
+      if(!initialized){wallets.init({modules:defaultModules()}); wallets.setNetwork(network); initialized=true;}
+      return (await wallets.authModal()).address;
+    },
+    async passkey(mode){
+      if(!wasm||!verifier)throw Error("Passkey contracts are not configured.");
+      kit??=new SmartAccountKit({rpcUrl:url,rpId:location.hostname,allowedOrigins:[location.origin],networkPassphrase:network,accountWasmHash:wasm,
+        webauthnVerifierAddress:verifier,storage:new IndexedDBStorage(),relayerUrl:relay});
+      const session=await kit.connectWallet(mode==="connect"?{prompt:true}:{});
+      if(session)return session.contractId;
+      if(mode!=="new")throw Error("No saved passkey session. Connect your existing passkey.");
+      const created=await kit.createWallet("Dropkey","Dropkey Testnet",{autoSubmit:true});
+      if(!created.contractId||!created.submitResult?.success)throw Error("Smart account deployment did not confirm.");
+      await confirmed(created.submitResult.hash);
+      return created.contractId;
+    },
+    async fund(draft,account){
+      const creator=account||await this.wallet();
+      const key=Keypair.random();
+      const args=createArgs(creator,draft,key);
+      const receipt=account?await sponsored(vault,"create",args):await signed(creator,"create",args);
+      if(typeof receipt.value!=="bigint")throw Error("No drop ID returned. Check "+receipt.hash);
+      const link=location.origin+"/claim/"+receipt.value+"#"+key.secret();
+      return {url:link,hash:receipt.hash,qr:await QRCode.toDataURL(link,{width:256,margin:4})};
+    },
+    get,
+    async owned(creator,offset){
+      const n=Number(await read(vault,"count",addr(creator)))-offset;
+      return Promise.all(Array.from({length:Math.min(10,Math.max(n,0))},async(_,i)=>{
+        const id=await read(vault,"owned",addr(creator),u32(n-i-1));
+        if(typeof id!=="bigint")throw Error("Index unavailable");
+        return get(id);
+      }));
+    },
+    async clawback(id,creator){
+      const args=[u64(id),empty];
+      const result=creator.startsWith("C")?await sponsored(vault,"clawback",args):await signed(creator,"clawback",args);
+      return result.hash;
+    },
+    async claim(d,seed,account){
+      if(d.terms.code_hash)throw Error("Additional code proof required.");
+      const key=d.terms.link_key?Keypair.fromSecret(seed):undefined;
+      if(key&&!key.rawPublicKey().every((b:number,i:number)=>b===d.terms.link_key?.[i]))throw Error("Incorrect private link.");
+      return (await sponsored(vault,"claim",claimArgs(vault,d.id,account,key))).hash;
+    },
+    async balances(account){
+      return Promise.all(Object.entries(tokens).map(async([name,asset]):Promise<[string,bigint]>=>{
+        const amount=await read(asset,"balance",addr(account));
+        if(typeof amount!=="bigint")throw Error("Invalid balance");
+        return [name,amount];
+      }));
+    },
+    async activity(account){
+      const latest=await server.getLatestLedger();
+      const page=await server.getEvents({startLedger:Math.max(1,latest.sequence-10000),limit:20,
+        filters:[{type:"contract",contractIds:[vault],topics:[[xdr.ScVal.scvSymbol("DropClaimed").toXdr("base64"),"*",addr(account).toXdr("base64")]]}]});
+      return [...page.events].reverse().map((event:{txHash:string;topic:readonly xdr.ScVal[];value:xdr.ScVal})=>{
+        const {paid,asset}=scValToNative(event.value);
+        return {hash:event.txHash,id:scValToNative(event.topic[1]),paid,asset};
+      });
+    },
+    async send(account,asset,to,amount){
+      return (await sponsored(asset,"transfer",[addr(account),addr(to),i128(amount)])).hash;
+    }
+  };
+}

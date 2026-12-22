@@ -1,0 +1,23 @@
+{
+  "name": "dropkey-stellar",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "npm run check && esbuild browser.ts --bundle --platform=browser --format=esm --target=es2022 --minify --outfile=../apps/web/public/stellar.mjs && esbuild sponsor.ts --platform=node --format=esm --packages=external --bundle --outfile=sponsor.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.4.0",
+    "@creit.tech/stellar-wallets-kit": "^2.7.1",
+    "@openzeppelin/relayer-plugin-channels": "0.21.1",
+    "smart-account-kit": "0.11.1",
+    "qrcode": "^1.5.4",
+    "buffer": "^6.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.3",
+    "@types/qrcode": "^1.5.5",
+    "esbuild": "^0.28.1",
+    "typescript": "^5.9.3"
+  }
+}

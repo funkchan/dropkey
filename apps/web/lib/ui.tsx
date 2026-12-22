@@ -1,0 +1,55 @@
+"use client";
+import {useState,useEffect} from "react";
+import type {Chain,Config,Receipt} from "./api";
+import {config} from "./config";
+
+let current:Promise<Chain>|undefined;
+export function chain(){
+  if(!config.vault)throw Error("Testnet deployment missing. Configure apps/web/.env.local and rebuild.");
+  return current??=import(/* webpackIgnore: true */ "/stellar.mjs" as string)
+    .then((module:{connect(config:Config):Chain})=>module.connect(config));
+}
+
+export function useAction(){
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  async function run(fn:(c:Chain)=>Promise<void>){
+    if(busy)return;
+    setBusy(true);setError("");
+    try{await fn(await chain());}
+    catch(e){setError(e instanceof Error?e.message:"Action failed");}
+    finally{setBusy(false);}
+  }
+  return {run,busy,notice:<p role="status">{busy?"Waiting for confirmation…":error}</p>};
+}
+
+export function Header({dark=false}:{dark?:boolean}){
+  return <header className="flex flex-wrap justify-between gap-4 items-center">
+    <a href="/"><img width="140" src={`/brand/dropkey-lockup-${dark?"dark":"light"}.svg`} alt="Dropkey"/></a>
+    <nav className="flex gap-4"><a href="/">Create</a><a href="/dashboard">Dashboard</a><a href="/vault">Your Claims</a></nav>
+    <small>Stellar Testnet</small>
+  </header>;
+}
+
+export function Tx({hash}:{hash:string}){
+  return <a href={"https://stellar.expert/explorer/testnet/tx/"+hash} target="_blank" rel="noreferrer">Stellar Expert ↗ {hash.slice(0,10)}…</a>;
+}
+export function Share({receipt}:{receipt:Receipt}){
+  return <section className="panel grid gap-3">
+    <h2>Drop funded</h2>
+    <Tx hash={receipt.hash}/>
+    <p>Anyone with this private link can claim a slot. Save it before leaving.</p>
+    <img width="220" src={receipt.qr} alt="Private claim QR code"/>
+    <a href={receipt.url}>{receipt.url}</a>
+    <button onClick={()=>navigator.clipboard.writeText(receipt.url)}>Copy private link</button>
+  </section>;
+}
+
+export function useSponsor(){
+  const [enabled,setEnabled]=useState<boolean|null>(null);
+  useEffect(()=>{
+    void fetch("/api/channels",{cache:"no-store"}).then(r=>r.json())
+      .then(data=>setEnabled(data.enabled===true)).catch(()=>setEnabled(false));
+  },[]);
+  return enabled;
+}

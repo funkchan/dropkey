@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;700;800&display=swap");
 @import "tailwindcss";
 body { background:#f3f2ee; color:#0f172a; font: 16px/1.5 "Plus Jakarta Sans",system-ui,sans-serif }
 span {color:#047857}
@@ -16,3 +17,22 @@ article[data-kind="3"] {background:#111827;color:#fbbf24}
 h2 {font-size:clamp(26px,4vw,42px);font-weight:700;margin:24px auto}
 article p {margin-top:12px}
 @media(max-width:640px){button{display:block}button img{margin-bottom:8px}}
+main {overflow-wrap:anywhere}
+h1 {font-size:clamp(28px,4vw,40px);font-weight:750;letter-spacing:-.035em;margin:24px 0}
+a {text-decoration:underline;text-underline-offset:4px}
+button {min-height:48px;justify-content:center;padding:14px}
+button.primary {background:#047857;color:#faf9f6;width:100%;margin:12px 0}
+button:disabled {cursor:not-allowed;background:#deddd8;color:#54534e}
+:focus-visible {outline:3px solid #1d4ed8;outline-offset:3px}
+.vault {background:#090e1a;color:#faf9f6;min-height:100vh}
+.vault :is(button:not(:disabled),.panel,select,input) {background:#111827;color:#faf9f6;border-color:#64748b}
+.vault a {color:#99f6e4}
+code,small,output,h2 {font-family:"JetBrains Mono",monospace;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:no-preference){
+  .unseal {animation:open-card .4s ease-out}
+  @keyframes open-card {from {opacity:0;transform:translateY(12px)}}
+}
+article[data-kind="1"] .primary {background:#1d4ed8}
+article[data-kind="2"] .primary {background:#fb7185;color:#090e1a}
+article[data-kind="3"] .primary {background:#fbbf24;color:#090e1a}
+article button:not(.primary) {color:#0f172a;width:100%}
