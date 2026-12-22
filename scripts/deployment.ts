@@ -6,9 +6,10 @@ import {read,network,server,confirmed,expert} from "../integrations/chain.ts";
 const [log,vault,creator,wasmHash]=process.argv.slice(2);
 const tokens=Object.fromEntries(["XLM","USDC","EURC"].filter(k=>process.env[k]).map(k=>[k,process.env[k]!]));
 assert.deepEqual(await read(vault,"assets"),Object.values(tokens));
+assert.equal(createHash("sha256").update(await server.getContractWasmByContractId(vault)).digest("hex"),wasmHash);
 const hashes=new Set(readFileSync(log,"utf8").match(/[0-9a-f]{64}/gi)??[]);
-const history=await fetch("https://horizon-testnet.stellar.org/accounts/"+creator+"/transactions?order=desc&limit=6");
-if(history.ok)for(const record of (await history.json())._embedded.records)hashes.add(record.hash);
+const history=await fetch("https://horizon-testnet.stellar.org/accounts/"+creator+"/transactions?order=desc&limit=6").catch(()=>null);
+if(history?.ok)for(const record of (await history.json())._embedded.records)hashes.add(record.hash);
 let receipt;
 for(const h of hashes){
   const tx=await server.getTransaction(h);

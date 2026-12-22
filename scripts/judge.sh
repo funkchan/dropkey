@@ -2,6 +2,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 export NEXT_TELEMETRY_DISABLED=1
+if [ ! -e apps/web/.env.local ] && [ -f deployments/testnet.json ] && grep -q '^NEXT_PUBLIC_DROP_VAULT=C' .env.example; then
+  cp -n .env.example apps/web/.env.local
+fi
 npm ci --no-audit --no-fund
 npm test
 npm run typecheck -w apps/web

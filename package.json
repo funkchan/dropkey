@@ -11,7 +11,7 @@
     "judge": "sh scripts/judge.sh",
     "test": "node --experimental-strip-types --test apps/web/*.test.mjs",
     "build": "npm run build -w apps/web",
-    "stellar": "npm install --prefix integrations && npm run build --prefix integrations",
+    "stellar": "npm ci --prefix integrations && npm run build --prefix integrations",
     "smoke": "node --experimental-strip-types scripts/smoke-testnet.ts",
     "typecheck": "npm run typecheck -w apps/web && npm run check --prefix integrations"
   }

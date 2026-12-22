@@ -13,10 +13,23 @@ if ! stellar keys address "$alias_name" >/dev/null 2>&1; then
 fi
 creator=$(stellar keys address "$alias_name")
 if ! curl -fsS "https://horizon-testnet.stellar.org/accounts/$creator" >/dev/null; then
-  stellar keys fund "$alias_name" --network testnet
+  curl -fsS "https://friendbot.stellar.org/?addr=$creator" >/dev/null
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+if [[ ${DROPKEY_TRANSPORT:-cli} == sdk ]]; then
+  if [[ -n ${USDC_ISSUER:-} || -n ${EURC_ISSUER:-} ]]; then
+    echo "SDK transport supports only native XLM" >&2
+    exit 1
+  fi
+  unset USDC EURC
+  export XLM
+  XLM=$(stellar contract id asset --network testnet --asset native)
+  node --experimental-strip-types integrations/deploy.ts "$wasm" "$creator" "$alias_name" | tee "$tmp/deploy"
+  id=$(tail -1 "$tmp/deploy")
+  local_hash=$(stellar contract info hash --wasm "$wasm")
+  exec node --experimental-strip-types scripts/deployment.ts "$tmp/deploy" "$id" "$creator" "$local_hash"
+fi
 setup_sac(){
   local asset=$1 id
   id=$(stellar contract id asset --network testnet --asset "$asset")
