@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "check": "tsc --noEmit",
-    "build": "npm run check && esbuild browser.ts --bundle --platform=browser --format=esm --target=es2022 --minify --outfile=../apps/web/public/stellar.mjs && esbuild sponsor.ts --platform=node --format=esm --packages=external --bundle --outfile=sponsor.mjs"
+    "build": "npm run check && esbuild browser.ts --bundle --platform=browser --format=esm --target=es2022 --minify --outfile=../apps/web/public/stellar.mjs && esbuild sponsor.ts --bundle --platform=browser --format=esm --target=es2022 --minify --outfile=sponsor.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.4.0",

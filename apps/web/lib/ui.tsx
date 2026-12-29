@@ -6,7 +6,8 @@ import {config} from "./config";
 let current:Promise<Chain>|undefined;
 export function chain(){
   if(!config.vault)throw Error("Testnet deployment missing. Configure apps/web/.env.local and rebuild.");
-  return current??=import(/* webpackIgnore: true */ "/stellar.mjs" as string)
+  // A URL built at runtime keeps bundlers from trying to resolve this browser-only file.
+  return current??=import(/* webpackIgnore: true */ new URL("/stellar.mjs",location.href).href)
     .then((module:{connect(config:Config):Chain})=>module.connect(config));
 }
 

@@ -1,7 +1,7 @@
-import { ChannelsClient } from "@openzeppelin/relayer-plugin-channels";
-import { Address, xdr } from "@stellar/stellar-sdk";
-import {createHash} from "node:crypto";
+import { ChannelsClient } from "@openzeppelin/relayer-plugin-channels/dist/client";
+import { Address, hash, xdr } from "@stellar/stellar-sdk";
 import {addressCredential,allowedInvocation} from "../apps/web/lib/relay-policy.ts";
+import {Buffer} from "buffer";
 import {read,server} from "./chain.ts";
 import type { Sponsor } from "../apps/web/lib/api.ts";
 
@@ -43,7 +43,7 @@ export const sponsor:Sponsor=async(body,config,apiKey)=>{
       if(drop?.creator!==signer||args[1].type!=="scvVoid")throw Error("Only the creator can claw back");
     }else if(Address.fromScVal(args[name==="claim"?1:0]).toString()!==signer)throw Error("Signer does not match the caller");
     const wasm=await server.getContractWasmByContractId(signer);
-    if(createHash("sha256").update(wasm).digest("hex")!==config.wasm)throw Error("Signer is not a Dropkey passkey account");
+    if(Buffer.from(hash(wasm)).toString("hex")!==config.wasm)throw Error("Signer is not a Dropkey passkey account");
     if(children.length!==(name==="create"?1:0))throw Error("Unexpected nested calls");
     for(const child of children){
       const transfer=child.function.value;

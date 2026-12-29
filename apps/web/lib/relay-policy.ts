@@ -1,5 +1,5 @@
-export function rejectRequest(request:Request):number|null {
-  if(request.headers.get("origin")!==new URL(request.url).origin||
+export function rejectRequest(request:Request,origin:string):number|null {
+  if(request.headers.get("origin")!==origin||
      request.headers.get("content-type")?.split(";")[0].trim()!=="application/json")return 403;
   const size=Number(request.headers.get("content-length"));
   return Number.isSafeInteger(size)&&size>0&&size<=32768?null:413;

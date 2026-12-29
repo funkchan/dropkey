@@ -1,25 +1,28 @@
-import {pathToFileURL} from "node:url";
-import {resolve} from "node:path";
+import {getCloudflareContext} from "@opennextjs/cloudflare";
 import {rejectRequest} from "../../../lib/relay-policy";
+import {localLimits,withinLimits,type Limits} from "../../../lib/relay-limit";
+import {appOrigin} from "../../../lib/origin";
 import {config} from "../../../lib/config";
-import type {Sponsor} from "../../../lib/api";
 
-export const runtime="nodejs";
+const memory=localLimits();
+function limits():Limits{
+  let env:unknown;
+  try{env=getCloudflareContext().env;}catch{return memory;}
+  return env as Limits;
+}
+
 export function GET(){
   return Response.json({enabled:!!(config.vault&&config.wasm&&config.verifier&&process.env.CHANNELS_API_KEY)},
     {headers:{"Cache-Control":"no-store"}});
 }
-let windowStart=0, used=0;
 export async function POST(request:Request){
   const key=process.env.CHANNELS_API_KEY;
   if(!key||!config.vault)return new Response(null,{status:503});
-  const rejection=rejectRequest(request);
+  const rejection=rejectRequest(request,appOrigin(config.appUrl,request.url));
   if(rejection)return new Response(null,{status:rejection});
-  if(Date.now()-windowStart>60000){windowStart=Date.now();used=0;}
-  if(++used>60)return new Response(null,{status:429});
+  if(!await withinLimits(limits(),request.headers.get("cf-connecting-ip")??"local"))return new Response(null,{status:429});
   try{
-    const path=pathToFileURL(resolve(process.cwd(),"../../integrations/sponsor.mjs")).href;
-    const {sponsor}:{sponsor:Sponsor}=await import(/* webpackIgnore: true */ path);
+    const {sponsor}=await import("../../../../../integrations/sponsor.mjs");
     const hash=await sponsor(await request.json(),config,key);
     return Response.json({success:true,hash});
   }catch(e){

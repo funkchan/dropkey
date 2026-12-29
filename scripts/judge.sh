@@ -12,10 +12,8 @@ fi
 npm ci --no-audit --no-fund
 npm test
 npm run typecheck -w apps/web
-if [ -n "${NEXT_PUBLIC_DROP_VAULT:-}" ] || grep -q '^NEXT_PUBLIC_DROP_VAULT=C' apps/web/.env.local 2>/dev/null; then
-  cargo test --workspace
-  npm run stellar
-fi
+cargo test --workspace
+npm run stellar
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 rustc --edition=2021 --test contracts/drop_vault/src/math.rs -o "$tmp/math"
