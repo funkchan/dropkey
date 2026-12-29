@@ -1,5 +1,5 @@
 import type {Metadata} from "next";
-import {connection} from "next/server";
+import {headers} from "next/headers";
 import "./style.css";
 
 const description="Send XLM, USDC or EURC by link on Stellar Testnet. Recipients claim with a passkey: no wallet needed and no fee.";
@@ -18,6 +18,7 @@ export const metadata:Metadata={
 
 // Each page view needs its own script nonce, so pages are rendered per request. See middleware.ts.
 export default async function Layout({ children }: { children: React.ReactNode }) {
-  await connection();
-  return <html lang="en"><body>{children}</body></html>;
+  const nonce=(await headers()).get("content-security-policy")?.match(/'nonce-([^']+)'/)?.[1];
+  // The wallet picker writes its rules into this element. Without it, it would add one that has no nonce.
+  return <html lang="en"><head><style data-library="" nonce={nonce} suppressHydrationWarning/></head><body>{children}</body></html>;
 }
