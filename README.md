@@ -1,84 +1,97 @@
-# Dropkey · Stellar Testnet
+# Dropkey
 
-Fund equal-value slots with a Stellar wallet, share a private link or QR, then claim into a WebAuthn smart account. [Vault on Stellar Testnet](https://stellar.expert/explorer/testnet/contract/CB6PJ34IN72YDGLVFJQ2ZRUCYSDTJKNLC7B7ZAN54KUVYFMYPZGH2RIS) · [Deployment receipt](https://stellar.expert/explorer/testnet/tx/0205e3c7747585e5f6577604ffc77f72f76770ca5ffb06e147878a245c6f559a) · [Verified metadata](deployments/testnet.json)
+**Send XLM, USDC or EURC on Stellar to one person or a whole list. They claim with a passkey and pay no gas.**
 
-The vault accepts XLM, Circle USDC and Circle EURC. It was deployed at ledger 6,380,611 with Stellar CLI 30.0.1.
+- **Recipient-bound, single-use claims.** Every claim is signed for one address and each address can claim once. Payout links are reserved when you fund them, so a forwarded link still pays only the person you named.
+- **Escrow the sender controls.** Funds wait in a Soroban vault with no admin withdrawal and no upgrade path. After expiry only the sender can take back what was not claimed.
+- **One person or a list.** Send a cash link, a first-come giveaway or a reward, or paste a CSV of addresses and amounts.
+- **Gasless passkey claims.** Recipients need no wallet app, seed phrase or XLM. A passkey creates their Stellar smart account and OpenZeppelin Channels pays the network fee.
 
-## Verified in the browser · 29 December 2026
+| | |
+| --- | --- |
+| Live app | <https://dropkey.funkchan.net> |
+| Network | Stellar Testnet |
+| Contract | [`CB6PJ34IN72YDGLVFJQ2ZRUCYSDTJKNLC7B7ZAN54KUVYFMYPZGH2RIS`](https://stellar.expert/explorer/testnet/contract/CB6PJ34IN72YDGLVFJQ2ZRUCYSDTJKNLC7B7ZAN54KUVYFMYPZGH2RIS) |
+| Contract smoke | [create](https://stellar.expert/explorer/testnet/tx/f4075a299f50b23ca59138a74517704c5ed2d5e771dbb46002b70d009e084946) → [claim](https://stellar.expert/explorer/testnet/tx/73117f5dfe98fafeb6b51357109ddf882b7cf10d521a5524626fe3bed154341a) → [clawback](https://stellar.expert/explorer/testnet/tx/4ada34768993d5a6df614a8b5af952810e23e82a8be09524ac3beb16ab9d249c) |
+| Gasless passkey claims | [USDC](https://stellar.expert/explorer/testnet/tx/e70481073991c51a8bbf6175a733359dc8117292329f1a33f02e0d6f41eb5a41) · [XLM](https://stellar.expert/explorer/testnet/tx/c2b87e40bbdd4ddb9d2ecd6c02042d5fc1a47cd7e4b6616da455693e07983729) |
+| Payout list claims | [wallet recipient](https://stellar.expert/explorer/testnet/tx/86aa99d2109e8b3225fbdc95ffb1ff4f3662ced2e7f7450492b648a922f4b0c4) · [passkey recipient](https://stellar.expert/explorer/testnet/tx/77acd6c723d46e8c9531ee7f76bb2df7e793638fe1858a7bbf0bcb9541b66fc0) |
 
-Chromium with a virtual WebAuthn authenticator ran create → link and QR → passkey claim → receipt → send → re-drop against this vault. OpenZeppelin Channels paid the network fee and the recipient received the full amount.
+[Screens and states](docs/screenshots) · [Contract and trust model](docs/CONTRACTS.md) · [Browser tests](e2e)
 
-| Asset | Create | Passkey claim |
-| --- | --- | --- |
-| 2.5 USDC | [drop 21](https://stellar.expert/explorer/testnet/tx/00279861b1e8b98ea3d11729c6d929458d2eab81d1f1ae6914b8f453ec08ee53) | [claim](https://stellar.expert/explorer/testnet/tx/e70481073991c51a8bbf6175a733359dc8117292329f1a33f02e0d6f41eb5a41) |
-| 2.5 XLM | [drop 13](https://stellar.expert/explorer/testnet/tx/e066af8ff30e45b544995a266fb9d01a28e87d61c00e56f1c076494d0b637ce8) | [claim](https://stellar.expert/explorer/testnet/tx/39e845f42c92e7780a39af71a66a3f8c82c3ed232d2e4689077b39cd7c510d97) |
+## How to run
 
-The funding wallet was a scripted stand-in for a browser extension that signed with a temporary testnet key. [Screens and states](docs/screenshots) come from the same runs. See [e2e](e2e) to repeat them.
-
-## Verified contract smoke · drop 2
-
-[create](https://stellar.expert/explorer/testnet/tx/f4075a299f50b23ca59138a74517704c5ed2d5e771dbb46002b70d009e084946) → [claim](https://stellar.expert/explorer/testnet/tx/73117f5dfe98fafeb6b51357109ddf882b7cf10d521a5524626fe3bed154341a) → [clawback](https://stellar.expert/explorer/testnet/tx/4ada34768993d5a6df614a8b5af952810e23e82a8be09524ac3beb16ab9d249c) · [RPC results](deployments/smoke.json)
-
-Two slots of 1 XLM each. The first claim passed the fee-adjusted balance check. After expiry the creator recovered 1 XLM and the vault returned to its initial balance. Final state was Returned with zero remaining slots. Both signers were temporary classic testnet accounts.
-
-## Run locally
-
-Use Node ≥22.12, npm, stable Rust and a POSIX shell. From the repo root run:
+You need Node 22.18 or later, stable Rust and a POSIX shell.
 
 ```sh
+git clone https://github.com/funkchan/dropkey && cd dropkey
 npm run judge
 ```
 
-Open [Dropkey](http://localhost:3000). On first run the script copies public settings from .env.example into apps/web/.env.local if absent. Without a configured deployment this tests the planner, relay policy and Rust arithmetic, builds the four screens and starts the local server. Funding is disabled. With a vault in apps/web/.env.local the same command also runs the Soroban suite and builds the Stellar integration. Set PORT to use another port. Keep one secure origin for WebAuthn.
+That one command installs everything, runs the unit and contract tests, builds the app and serves it at <http://localhost:3000>. Set `PORT` to use another port. The first run copies the public testnet settings from `.env.example` to `apps/web/.env.local`.
 
-To run the live XLM smoke against the existing deployment without redeploying, use `npm run stellar && npm run smoke`. The script requires Friendbot and testnet RPC access.
+Claims also need a free [Channels testnet API key](https://docs.openzeppelin.com/relayer/guides/stellar-channels-guide). Add it to `apps/web/.env.local` and run the command again. Without it you can still fund drops from a wallet.
 
-## Fresh testnet deployment on macOS
+| Variable | Purpose |
+| --- | --- |
+| `CHANNELS_API_KEY` | Server-only secret. Pays network fees for claims. |
+| `NEXT_PUBLIC_APP_URL` | Public origin for share links, QR codes and passkeys. Blank on localhost, required everywhere else. |
+| `NEXT_PUBLIC_DROP_VAULT` | Vault contract |
+| `NEXT_PUBLIC_XLM`, `NEXT_PUBLIC_USDC`, `NEXT_PUBLIC_EURC` | Asset contracts |
+| `NEXT_PUBLIC_ACCOUNT_WASM`, `NEXT_PUBLIC_WEBAUTHN_VERIFIER` | Passkey account code and verifier |
 
-Use a dedicated testnet wallet. Never paste a funded wallet seed into the app or a shell command. Run these from the project root with network access:
+To try it, fund a small XLM drop from a testnet wallet, open the link in another browser profile and claim with a passkey. `npm run stellar && npm run smoke` repeats the contract smoke with temporary accounts.
+
+## Deploy to Cloudflare Workers
+
+The app runs on Workers through [OpenNext](https://opennext.js.org/cloudflare). [`apps/web/wrangler.jsonc`](apps/web/wrangler.jsonc) attaches the custom domain and the rate limits.
+
+```sh
+npm ci
+npm run preview        # Workers runtime at http://localhost:8787
+npx wrangler login
+npx wrangler secret put CHANNELS_API_KEY --config apps/web/wrangler.jsonc
+npm run deploy
+```
+
+`CHANNELS_API_KEY` is the only secret. The build takes public values from `.env.example`, ignores `.env.local` and stops if a local secret appears in the bundle. For another domain, change it in `wrangler.jsonc` and `scripts/worker.sh`. Passkeys are tied to the domain, so moving it means recipients start with new passkeys.
+
+The relay only sponsors Dropkey calls from verified passkey accounts, only from the app's own origin. It allows 30 requests a minute per visitor and 60 in total. Cloudflare counts these per location, so they are approximate.
+
+## What is unfinished
+
+- This is a testnet project and has not been audited.
+- Payout recipients who use a normal wallet address pay their own small network fee. Gasless claims are for passkey accounts.
+- A payout needs one wallet approval per distinct amount, up to 100 recipients at a time. Links cannot be shown again, so save the CSV.
+- Cash links and giveaways are not reserved for a named person. Anyone holding the link can claim an open slot.
+- There is no early cancellation. Senders take back unclaimed funds after expiry.
+- A passkey account is found on the device that created it. Signing in from a new device needs an indexer that is not set up.
+- Browser tests use a virtual passkey and a scripted wallet. EURC has not been run through the browser.
+- The npm audit reports no high findings. Low and moderate ones remain in wallet-connector and build dependencies.
+
+**Roadmap:** Blend v2.1 yield on unclaimed funds and an ML-DSA-65 (post-quantum) clawback lock. The vault rejects both today, and `contracts/blend_adapter` and `contracts/pq_admin` hold only their interfaces.
+
+## Code map
+
+| Path | Responsibility |
+| --- | --- |
+| `contracts/drop_vault` | Escrow, claims, clawback, events and lifecycle tests |
+| `integrations` | Stellar transactions, wallets, passkey accounts, links and the Channels sponsor |
+| `apps/web` | Next.js app, the `/api/channels` relay and the Workers config |
+| `e2e` | Playwright runs against testnet |
+| `scripts` | Judge, Workers, contract deployment and smoke commands |
+
+Run checks on their own with `cargo test --workspace`, `npm test`, `npm test --prefix integrations` and `npm run typecheck`.
+
+## Deploy a new contract
+
+Use a dedicated testnet wallet and never paste a funded seed into the app or a command.
 
 ```sh
 rustup target add wasm32v1-none
 cargo install --locked stellar-cli --version 30.0.1
-stellar --version
-npm ci
-npm run stellar
+npm ci && npm run stellar
 bash scripts/deploy-testnet.sh
 npm run smoke
 ```
 
-- The integration package has its own dependency tree. Its build runs strict TypeScript checks on the browser adapter, server adapter and both TypeScript scripts before producing the browser and server modules. The integration dependencies and Rust workspace have separate lockfiles.
-- If CLI RPC access fails, use `DROPKEY_TRANSPORT=sdk bash scripts/deploy-testnet.sh` for the XLM-only deployment path. It signs locally with the CLI and sends through the SDK. Check for an existing deployment before retrying.
-- The deployment command runs workspace tests, builds the vault, creates or reuses the CLI account named dropkey-testnet, funds via Friendbot as needed, and sets up XLM. To include stablecoins, export USDC_ISSUER and/or EURC_ISSUER with independently verified testnet issuer G-addresses **before** deployment. Check wallet trustlines and fund those assets separately. The immutable allowlist contains only selected SACs.
-- After matching the deployed WASM hash, the vault's asset list and a successful transaction returning the contract address, the script writes deployments/testnet.json and replaces the public .env.example. Verify the printed Stellar Expert URL. A redeployment makes a new vault. Preserve previous IDs and links separately.
-- The script checks the [account WASM](https://github.com/stellar/smart-account-kit/blob/main/docs/deployments-stellar-accounts-0.8-2026-10-25.md) and [WebAuthn verifier](https://github.com/stellar/smart-account-kit/blob/main/docs/deployments-protocol-27-2026-07-09.md) against the upstream manifests. Empty wallet fields mean verification failed. Recheck the pinned binaries and testnet reset status before enabling passkeys.
-- Smoke uses two fresh in-memory Friendbot accounts. It creates a two-slot XLM drop, verifies escrow, signs a recipient-bound claim, checks the fee-adjusted recipient balance, waits for expiry, then checks the residual refund and final state. Allow about two minutes. Avoid concurrent funding or claims on this vault during the balance assertions. The script prints confirmed transaction links. This does not exercise browser passkeys or Channels.
-
-## Browser verification
-
-Copy .env.example to apps/web/.env.local on first use. For existing files merge the public values manually. npm run judge warns when the vault differs from deployments/testnet.json. Put the [Channels testnet API key](https://docs.openzeppelin.com/relayer/guides/stellar-channels-guide) only in the server variable CHANNELS_API_KEY in that local file. Never put it under NEXT_PUBLIC_. Rebuild after public configuration changes.
-
-```sh
-cp -n .env.example apps/web/.env.local
-open -e apps/web/.env.local
-# Save the local configuration before continuing
-npm run judge
-```
-
-1. On / choose XLM, fund a small drop and approve the testnet transaction in the wallet. Save the private link before navigating away. Dropkey cannot recover the fragment.
-2. Open the complete link on the same origin in a WebAuthn-capable browser. A new wallet needs passkey registration and authorization. A returning wallet may restore its local session. Confirm the receipt on Stellar Expert and check /vault. Fresh-device discovery without an indexer is not configured.
-3. Send a small amount to a funded Stellar account or re-drop it. The vault shows recent claim events, subject to RPC retention. Creator wallet drops appear on /dashboard. Use the original signing wallet and refresh after expiry to return residual funds. For re-dropped funds, choose the passkey account on the dashboard.
-4. Review [the contract and trust model](docs/CONTRACTS.md). The relay has a local per-process limit for testing. Use shared quotas and abuse controls before public exposure. This is not an audited mainnet release.
-
-## Code map and checks
-
-| Path | Responsibility |
-| --- | --- |
-| contracts/drop_vault | Vault, SAC transfers, authorization, creator index, events and lifecycle tests |
-| contracts/pq_admin and contracts/blend_adapter | Phase 3 interfaces only |
-| integrations | Stellar SDK 17 XDR, Stellar Wallets Kit, smart-account-kit, QR and Channels |
-| apps/web/app | Next.js App Router UI and server-only /api/channels |
-| e2e | Playwright flow and state capture against testnet |
-| scripts | Judge entry point and testnet deployment and smoke checks |
-
-Run `cargo test --workspace`, `npm test`, `npm run typecheck` and `npm run build` separately after installing both dependency trees. The web project alone can be checked with `npm run typecheck -w apps/web`. Serve from the monorepo with the generated integrations/sponsor.mjs and its dependencies present. Do not deploy only the Next.js build output.
+The script tests and builds the vault, deploys it from a Friendbot-funded CLI account named `dropkey-testnet`, checks the deployed code hash, then writes `deployments/testnet.json` and `.env.example`. To include stablecoins, export `USDC_ISSUER` and `EURC_ISSUER` with verified testnet issuers first. The asset list cannot change after deployment. If CLI network access fails, set `DROPKEY_TRANSPORT=sdk` for an XLM-only deployment, and check for an existing deployment before retrying.
