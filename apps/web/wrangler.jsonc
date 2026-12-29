@@ -11,8 +11,15 @@
   "preview_urls": false,
   "secrets": {"required": ["CHANNELS_API_KEY"]},
   // Counts sponsored requests. Cloudflare's rate-limit bindings count per machine, so bursts got past them.
-  "durable_objects": {"bindings": [{"name": "RELAY_LIMITER", "class_name": "RelayLimiter"}]},
-  "migrations": [{"tag": "v1", "new_sqlite_classes": ["RelayLimiter"]}],
+  "durable_objects": {"bindings": [
+    {"name": "RELAY_LIMITER", "class_name": "RelayLimiter"},
+    // Maps a passkey to its account, so people can sign in from a new device.
+    {"name": "ACCOUNTS", "class_name": "AccountDirectory"}
+  ]},
+  "migrations": [
+    {"tag": "v1", "new_sqlite_classes": ["RelayLimiter"]},
+    {"tag": "v2", "new_sqlite_classes": ["AccountDirectory"]}
+  ],
   // Invocation logs would record request URLs, which contain claim ids.
   "observability": {"enabled": true, "logs": {"enabled": true, "invocation_logs": false}}
 }

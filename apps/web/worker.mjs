@@ -1,4 +1,4 @@
-// Worker entry: the OpenNext app, the relay limiter and a header that keeps Cloudflare from editing pages.
+// Worker entry: the OpenNext app, the relay limiter, the account directory and a header that keeps Cloudflare from editing pages.
 import {DurableObject} from "cloudflare:workers";
 import app from "./.open-next/worker.js";
 import {admit} from "./lib/relay-limit.ts";
@@ -15,6 +15,13 @@ export class RelayLimiter extends DurableObject{
   }
   // Visitor addresses are kept for a minute after the last request, then removed.
   alarm(){this.ctx.storage.kv.delete("hits");}
+}
+
+// One object per passkey, named by its credential ID. It holds the account's address and the transaction
+// that created it, both public. The first entry stays.
+export class AccountDirectory extends DurableObject{
+  get(){return this.ctx.storage.kv.get("account");}
+  put(account){if(!this.get())this.ctx.storage.kv.put("account",account);}
 }
 
 // Cloudflare adds its analytics script to HTML unless the response says no-transform. Next sets its
