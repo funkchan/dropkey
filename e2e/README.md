@@ -14,7 +14,7 @@ npm run states --prefix e2e
 
 `ASSET=EURC` also works, with smaller amounts because little EURC is for sale on testnet. `BASE_URL=http://localhost:8787 npm run limits --prefix e2e` bursts the relay on `npm run preview` or the public URL, using a new connection for each request. It takes about four minutes, so run it apart from the others.
 
-`BASE_URL=http://localhost:8787 npm run relay --prefix e2e` attacks the wallet-claim route and the account lookup: forged and reused challenges, expired and repeated claims, and too many tries. It also pays for one real claim. It needs a Workers build and a minute without other traffic to those routes.
+`BASE_URL=http://localhost:8787 npm run relay --prefix e2e` attacks the wallet-claim route and the account lookup: forged and reused challenges, expired and repeated claims, and too many tries. It also pays for one real claim. It needs a Workers build and takes about two minutes. Run it apart from the others.
 
 `npm run pages --prefix e2e` checks the security headers, title and social preview tags on every page of a Workers build. Add `BROWSER=webkit` or `BROWSER=firefox` for Safari's and Firefox's engines, after `npx --prefix e2e playwright install webkit firefox`. It tries one blocked request on purpose.
 

@@ -24,6 +24,8 @@ const answers=[await status("/api/lookup/account",{}),await status("/api/lookup/
 check(answers.every(code=>code===403),"no challenge, a made-up one, a bad signature and a used one all get the same answer: "+answers);
 
 console.log("Wallet claims");
+// Requests from an earlier run still count for a minute.
+await new Promise(resolve=>setTimeout(resolve,61000));
 const create=await prepared(sender.publicKey(),vault,"create",createArgs(sender.publicKey(),{occasion:0,asset:tokens.XLM,amount:10000000n,slots:1,expires:BigInt(now()+86400)*1000n,note:""},link));
 create.sign(sender);
 const id=(await submit(create)).value as bigint;
