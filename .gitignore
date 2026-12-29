@@ -11,5 +11,5 @@ next-env.d.ts
 .DS_Store
 !.env.example
 apps/web/public/stellar.mjs
-integrations/sponsor.mjs
+integrations/server.mjs
 e2e/*-result.json

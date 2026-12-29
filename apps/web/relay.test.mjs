@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {rejectRequest,allowedInvocation,addressCredential} from "./lib/relay-policy.ts";
-import {admit,localLimiter} from "./lib/relay-limit.ts";
+import {Refusal,logged,rejectRequest,allowedInvocation,addressCredential} from "./lib/relay-policy.ts";
+import {admit,dailyFees,issue,localLimiter,newChallenge,redeem,reserve} from "./lib/relay-limit.ts";
 
 test("Channels accepts only same-origin, bounded JSON",()=>{
   const origin="https://dropkey.test";
@@ -44,4 +44,35 @@ test("relay limits hold per visitor, in total and over a sliding minute",()=>{
   const local=localLimiter();
   for(let i=0;i<60;i++)assert(local.allow("local"));
   assert(!local.allow("local"));
+});
+test("logs name a fixed reason and never quote the request",()=>{
+  assert.equal(logged(new Refusal("call not allowed")),"call not allowed");
+  let quoted;
+  try{JSON.parse('{"xdr":secret}');}catch(e){quoted=e;}
+  for(const e of [quoted,Error("Bad value SECRET"),"SECRET",{message:"SECRET"},undefined])assert.equal(logged(e),"upstream error");
+});
+test("a sign-in challenge works once, for two minutes",()=>{
+  const [a,b]=[newChallenge(),newChallenge()];
+  assert.notEqual(a,b);
+  assert.match(a,/^[\w-]{43}$/);
+  let open=issue(issue({},a,0),b,1000);
+  const first=redeem(open,a,5000);
+  assert(first.valid);
+  assert(!redeem(first.open,a,5001).valid,"used");
+  assert(!redeem(first.open,b,121000).valid,"too old");
+  assert(redeem(first.open,b,120999).valid);
+  for(const text of ["","__proto__","constructor","toString"])assert(!redeem(open,text,5000).valid);
+  assert.deepEqual(Object.keys(issue(open,"c",200000)),["c"],"old ones are forgotten");
+});
+test("wallet claims share a daily budget, and none is sent twice",()=>{
+  const noon=Date.parse("2026-12-29T12:00:00Z");
+  let {book,answer}=reserve(undefined,"a",60,noon,100);
+  assert.equal(answer,"ok");
+  assert.equal(reserve(book,"a",1,noon+1,100).answer,"repeated");
+  assert.equal(reserve(book,"b",41,noon+1,100).answer,"spent");
+  ({book,answer}=reserve(book,"b",40,noon+1,100));
+  assert.equal(answer,"ok");
+  assert.equal(reserve(book,"c",1,noon+2,100).answer,"spent");
+  assert.equal(reserve(book,"c",1,noon+43200000,100).answer,"ok","a new day starts a new budget");
+  assert.equal(dailyFees,100_000_000);
 });

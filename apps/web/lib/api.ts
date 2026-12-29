@@ -12,9 +12,9 @@ export type Payment = {to:string; amount:bigint; id:bigint; hash:string; url:str
 // `recoverable` means the sender can show the link again from the dashboard.
 export type Receipt = {hash:string; url:string; qr:string; recoverable:boolean};
 export type Activity = {hash:string; id:bigint; paid:bigint; asset:string};
-// How a passkey account was created. The passkey library checks it before it trusts the account.
+// How a passkey account was created. All of it is public, and the passkey library checks it on Stellar.
 export type Account = {contract:string; hash:string; ledger:number};
-export type Progress = "passkey"|"links"|"wallet"|"stellar";
+export type Progress = "passkey"|"links"|"wallet"|"quick"|"stellar";
 export interface Chain {
   wallet():Promise<string>;
   passkey(mode:"new"|"connect"|"switch"|"restore"):Promise<string>;
@@ -31,4 +31,4 @@ export interface Chain {
   activity(account:string):Promise<Activity[]>;
   send(account:string,asset:string,to:string,amount:bigint):Promise<string>;
 }
-export type Sponsor = (body:unknown,config:Config,key:string)=>Promise<{hash:string; created?:{credential:string; account:Account}}>;
+export type Sponsor = (body:unknown,config:Config,key:string)=>Promise<{hash:string; created?:Account}>;

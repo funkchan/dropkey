@@ -7,7 +7,7 @@ const ownLookup={name:"own-lookup",setup({onLoad}){
   onLoad({filter:/smart-account-kit[\\/]dist[\\/]indexer\.js$/},async({path})=>
     ({contents:(await readFile(path,"utf8")).replace(/https:\/\/\w+\.mercurydata\.app[\w/-]*/g,""),loader:"js"}));
 }};
-for(const [entry,outfile] of [["browser.ts","../apps/web/public/stellar.mjs"],["sponsor.ts","sponsor.mjs"]]){
+for(const [entry,outfile] of [["browser.ts","../apps/web/public/stellar.mjs"],["server.ts","server.mjs"]]){
   await build({entryPoints:[entry],outfile,bundle:true,platform:"browser",format:"esm",target:"es2022",minify:true,plugins:[ownLookup]});
   if((await readFile(outfile,"utf8")).includes("mercurydata"))throw Error(outfile+" still names the third-party indexer");
 }
