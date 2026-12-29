@@ -10,3 +10,10 @@ export function allowedInvocation(vault:string,tokens:string[],target:string,nam
   if(target===vault)return (name==="claim"&&count===4)||((name==="create"||name==="clawback")&&count===2);
   return tokens.includes(target)&&name==="transfer"&&count===3;
 }
+
+// V2 (Protocol 27) binds the signer address into the signed payload. Passkey accounts use it.
+// Source-account and delegated credentials stay rejected.
+const signed=["sorobanCredentialsAddress","sorobanCredentialsAddressV2"] as const;
+export function addressCredential<T extends {type:string}>(credentials:T):credentials is Extract<T,{type:typeof signed[number]}>{
+  return (signed as readonly string[]).includes(credentials.type);
+}

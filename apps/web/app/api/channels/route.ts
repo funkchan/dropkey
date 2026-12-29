@@ -22,5 +22,8 @@ export async function POST(request:Request){
     const {sponsor}:{sponsor:Sponsor}=await import(/* webpackIgnore: true */ path);
     const hash=await sponsor(await request.json(),config,key);
     return Response.json({success:true,hash});
-  }catch{return Response.json({success:false,error:"Sponsorship rejected"},{status:400});}
+  }catch(e){
+    console.error("Sponsorship rejected:",e instanceof Error?e.message:"unknown error");
+    return Response.json({success:false,error:"Sponsorship rejected"},{status:400});
+  }
 }

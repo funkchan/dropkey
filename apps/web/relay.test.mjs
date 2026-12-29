@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {rejectRequest,allowedInvocation} from "./lib/relay-policy.ts";
+import {rejectRequest,allowedInvocation,addressCredential} from "./lib/relay-policy.ts";
 
 test("Channels accepts only same-origin, bounded JSON",()=>{
   const origin="https://dropkey.test";
@@ -23,4 +23,8 @@ test("sponsorship is scoped by target, method and arity",()=>{
   assert(!allowed("other","clawback",2));
   assert(!allowed("asset","approve",4));
   assert(!allowed("other","transfer",3));
+});
+test("sponsorship accepts signed address credentials only",()=>{
+  for(const type of ["sorobanCredentialsAddress","sorobanCredentialsAddressV2"])assert(addressCredential({type}));
+  for(const type of ["sorobanCredentialsSourceAccount","sorobanCredentialsAddressWithDelegates"])assert(!addressCredential({type}));
 });
