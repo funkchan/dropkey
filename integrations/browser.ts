@@ -7,6 +7,9 @@ import { Keypair, TransactionBuilder, addr, claimArgs, confirmed, createArgs, em
   i128, network, prepared, read, server, simulate, submit, u32, u64, url, xdr, scValToNative } from "./chain.ts";
 
 let initialized=false;
+// The smart account checks one context rule per authorized call. Rule 0 is its default passkey rule.
+// A re-drop authorizes create plus the nested token transfer, so it needs two.
+const calls=(node:xdr.SorobanAuthorizedInvocation):number=>node.subInvocations.reduce((n,child)=>n+calls(child),1);
 export function connect(config:Config):Chain {
   const {vault,tokens,wasm,verifier}=config;
   let kit:SmartAccountKit|undefined;
@@ -23,7 +26,7 @@ export function connect(config:Config):Chain {
     const {func,result}=await simulate(target,method,args);
     if(result.auth.length!==1)throw Error("Unexpected authorization count");
     const auth=await kit.signAuthEntry(result.auth[0].toXdr("base64"),{
-      contextRuleIds:[0], expiration:(await server.getLatestLedger()).sequence+100
+      contextRuleIds:Array(calls(result.auth[0].rootInvocation)).fill(0), expiration:(await server.getLatestLedger()).sequence+100
     });
     const res=await fetch(relay,{method:"POST",headers:{"content-type":"application/json"},
       body:JSON.stringify({func:func.toXdr("base64"),auth:[auth]})});
