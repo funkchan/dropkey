@@ -5,13 +5,15 @@
 - **Recipient-bound, single-use claims.** Every claim is signed for one address and each address can claim once. Payout links are reserved when you fund them, so a forwarded link still pays only the person you named.
 - **Escrow the sender controls.** Funds wait in a Soroban vault with no admin withdrawal and no upgrade path. After expiry only the sender can take back what was not claimed.
 - **One person or a list.** Send a cash link, a first-come giveaway or a reward, or paste a CSV of addresses and amounts.
-- **Gasless passkey claims.** Recipients need no wallet app, seed phrase or XLM. A passkey creates their Stellar smart account and OpenZeppelin Channels pays the network fee.
+- **Free claims.** Recipients need no wallet app, seed phrase or XLM. A passkey creates their Stellar smart account, and the same passkey opens it on their other devices. OpenZeppelin Channels pays the network fee, also for people who claim with a normal wallet.
+- **Links you can get again.** The sender's own signature recreates a link or a whole payout list from the dashboard. Dropkey never stores a link.
 
 | | |
 | --- | --- |
 | Live app | <https://dropkey.funkchan.net> |
 | Network | Stellar Testnet |
 | Contract | [`CB6PJ34IN72YDGLVFJQ2ZRUCYSDTJKNLC7B7ZAN54KUVYFMYPZGH2RIS`](https://stellar.expert/explorer/testnet/contract/CB6PJ34IN72YDGLVFJQ2ZRUCYSDTJKNLC7B7ZAN54KUVYFMYPZGH2RIS) |
+| Payout helper | [`CDLRIP2XHY4LUGCTXQTAF7HHLJSH6NIAXX3LC7HJQ5M232CQGQZYGH35`](https://stellar.expert/explorer/testnet/contract/CDLRIP2XHY4LUGCTXQTAF7HHLJSH6NIAXX3LC7HJQ5M232CQGQZYGH35) |
 | Contract smoke | [create](https://stellar.expert/explorer/testnet/tx/f4075a299f50b23ca59138a74517704c5ed2d5e771dbb46002b70d009e084946) → [claim](https://stellar.expert/explorer/testnet/tx/73117f5dfe98fafeb6b51357109ddf882b7cf10d521a5524626fe3bed154341a) → [clawback](https://stellar.expert/explorer/testnet/tx/4ada34768993d5a6df614a8b5af952810e23e82a8be09524ac3beb16ab9d249c) |
 | Gasless passkey claims | [USDC](https://stellar.expert/explorer/testnet/tx/e70481073991c51a8bbf6175a733359dc8117292329f1a33f02e0d6f41eb5a41) · [XLM](https://stellar.expert/explorer/testnet/tx/c2b87e40bbdd4ddb9d2ecd6c02042d5fc1a47cd7e4b6616da455693e07983729) |
 | Payout list claims | [wallet recipient](https://stellar.expert/explorer/testnet/tx/86aa99d2109e8b3225fbdc95ffb1ff4f3662ced2e7f7450492b648a922f4b0c4) · [passkey recipient](https://stellar.expert/explorer/testnet/tx/77acd6c723d46e8c9531ee7f76bb2df7e793638fe1858a7bbf0bcb9541b66fc0) |
@@ -36,6 +38,7 @@ Claims also need a free [Channels testnet API key](https://docs.openzeppelin.com
 | `CHANNELS_API_KEY` | Server-only secret. Pays network fees for claims. |
 | `NEXT_PUBLIC_APP_URL` | Public origin for share links, QR codes and passkeys. Blank on localhost, required everywhere else. |
 | `NEXT_PUBLIC_DROP_VAULT` | Vault contract |
+| `NEXT_PUBLIC_DROP_BATCH` | Creates up to 25 drops under one approval. Without it, payouts ask once per amount. |
 | `NEXT_PUBLIC_XLM`, `NEXT_PUBLIC_USDC`, `NEXT_PUBLIC_EURC` | Asset contracts |
 | `NEXT_PUBLIC_ACCOUNT_WASM`, `NEXT_PUBLIC_WEBAUTHN_VERIFIER` | Passkey account code and verifier |
 
@@ -43,7 +46,7 @@ To try it, fund a small XLM drop from a testnet wallet, open the link in another
 
 ## Deploy to Cloudflare Workers
 
-The app runs on Workers through [OpenNext](https://opennext.js.org/cloudflare). [`apps/web/wrangler.jsonc`](apps/web/wrangler.jsonc) attaches the custom domain and the relay limiter.
+The app runs on Workers through [OpenNext](https://opennext.js.org/cloudflare). [`apps/web/wrangler.jsonc`](apps/web/wrangler.jsonc) attaches the custom domain, the relay limiter and the account lookup.
 
 ```sh
 npm ci
@@ -55,20 +58,24 @@ npm run deploy
 
 `CHANNELS_API_KEY` is the only secret. The build takes public values from `.env.example`, ignores `.env.local` and stops if a local secret appears in the bundle. For another domain, change it in `wrangler.jsonc` and `scripts/worker.sh`. Passkeys are tied to the domain, so moving it means recipients start with new passkeys.
 
-The relay only sponsors Dropkey calls from verified passkey accounts, only from the app's own origin. It allows 30 requests a minute per visitor and 60 in total. A Durable Object keeps both counts, so they hold across Worker instances and locations.
+The relay only sponsors Dropkey calls from verified passkey accounts and claims that pay the wallet that signed them, only from the app's own origin. It allows 30 requests a minute per visitor and 60 in total. A Durable Object keeps both counts, so they hold across Worker instances and locations.
 
-A link's private key stays in the part of the URL after `#`, which browsers never send. Pages run only Dropkey's own scripts, connect only to Stellar testnet and the relay, and send no referrer. [`apps/web/lib/page-policy.ts`](apps/web/lib/page-policy.ts) holds that policy. HTML is also marked `no-transform`, so Cloudflare does not add its analytics script.
+When the relay creates a passkey account, a second Durable Object stores its credential ID and address. `/api/lookup` reads that pair, so a synced passkey finds its account on a new device. It holds nothing else, and nobody can write to it from outside.
+
+A link's private key stays in the part of the URL after `#`, which browsers never send. Pages run only Dropkey's own scripts, styles and fonts, connect only to Stellar testnet, the relay and the lookup, and send no referrer. [`apps/web/lib/page-policy.ts`](apps/web/lib/page-policy.ts) holds that policy. HTML is also marked `no-transform`, so Cloudflare does not add its analytics script.
 
 ## What is unfinished
 
 - This is a testnet project and has not been audited.
-- Payout recipients who use a normal wallet address pay their own small network fee. Gasless claims are for passkey accounts.
-- A payout needs one wallet approval per distinct amount, up to 100 recipients at a time. Links cannot be shown again, so save the CSV.
+- A payout takes up to 100 recipients. One approval covers 25 different amounts, because Stellar limits the events in one transaction.
+- Taking back an expired payout still needs one approval per different amount.
+- Links can be shown again only if the wallet signs messages, or the passkey and browser support PRF. Albedo, Rabet and MetaMask do not sign messages here. The app then says to save the link.
+- Payout recipients and notes are not on-chain. Another browser asks for the payout list again and leaves the note out.
 - Cash links and giveaways are not reserved for a named person. Anyone holding the link can claim an open slot.
 - There is no early cancellation. Senders take back unclaimed funds after expiry.
-- A passkey account is found on the device that created it. Signing in from a new device needs an indexer that is not set up.
+- A passkey opens its account on a new device only if the password manager synced the passkey there.
 - Browser tests use a virtual passkey and a scripted wallet.
-- The npm audit reports no high findings. Low and moderate ones remain in wallet-connector and build dependencies.
+- The npm audit reports 14 low findings, all from `elliptic`, which has no fixed release. The wallet kit installs it for a wallet that Dropkey does not offer, so it is not in the app.
 
 **Roadmap:** Blend v2.1 yield on unclaimed funds and an ML-DSA-65 (post-quantum) clawback lock. The vault rejects both today, and `contracts/blend_adapter` and `contracts/pq_admin` hold only their interfaces.
 
@@ -78,7 +85,8 @@ A link's private key stays in the part of the URL after `#`, which browsers neve
 | --- | --- |
 | `contracts/drop_vault` | Escrow, claims, clawback, events and lifecycle tests |
 | `integrations` | Stellar transactions, wallets, passkey accounts, links and the Channels sponsor |
-| `apps/web` | Next.js app, the `/api/channels` relay and the Workers config |
+| `contracts/drop_batch` | Creates several drops in one transaction. Holds no funds and has no admin. |
+| `apps/web` | Next.js app, the relay, the account lookup and the Workers config |
 | `e2e` | Playwright runs against testnet |
 | `scripts` | Judge, Workers, contract deployment and smoke commands |
 

@@ -8,7 +8,7 @@
 - The instance stores Assets, NextId and the mutation lock. Persistent Record(id), Claimed(id, address), Count(creator) and Owned(creator, index) back get, has_claimed, count and owned. Archived data must be restored before use. Automatic TTL maintenance is not included.
 - create requires creator authorization over all terms and the nested SAC transfer. Per-slot amount and count must be positive. Funding is checked i128 multiplication. The vault checks the received balance delta. Metadata is SHA-256 of UTF-8 note bytes. The occasion field is 0 for cash, 1 for payouts, 2 for giveaways and 3 for rewards.
 - A shared link permits any holder to claim once per address. It is not a one-person guarantee.
-- A payout list reserves each payment. The browser creates one drop per distinct amount with one slot per recipient, signs each recipient's claim with the link key, then discards the key. The link carries that signature instead of the key, so the vault accepts it only from that address. Recipient addresses are not stored in the drop.
+- A payout list reserves each payment. The browser creates one drop per distinct amount with one slot per recipient and signs each recipient's claim with the link key. The key never leaves the sender's browser. The link carries that signature instead of the key, so the vault accepts it only from that address. Recipient addresses are not stored in the drop.
 - claim requires claimant authorization, all configured proofs, unexpired Open state and an unused address. Only the authenticated claimant receives the amount. The final slot marks Filled.
 - Phase 2 accepts whole-second Unix expiries encoded in milliseconds. The vault converts ledger seconds to milliseconds with checked multiplication. At equality, claim stops and only the creator can claw back residual funds. No early cancellation. Return marks Returned and clears remaining slots and units.
 - Mutations run under an instance lock, update settlement state before payout, and fail atomically on transfer or authorization errors. Blend terms, PQ keys and unsolicited clawback proofs fail closed.
@@ -21,11 +21,21 @@
 
 ## Claim gates
 
-An absent link key and absent code hash explicitly mean public first-come access. Private links require an ephemeral Ed25519 key. Store its public key on-chain and carry the random seed only in the URL fragment. Sign Soroban XDR of the tuple (Symbol("dropkey_link_v1"), network_id, vault, id, claimant). Verify against the stored key. A copied signature cannot redirect a payment.
+An absent link key and absent code hash explicitly mean public first-come access. Private links require an Ed25519 key of their own. Store its public key on-chain and carry the seed only in the URL fragment. See Link keys for where the seed comes from. Sign Soroban XDR of the tuple (Symbol("dropkey_link_v1"), network_id, vault, id, claimant). Verify against the stored key. A copied signature cannot redirect a payment.
 
 For code-gated claims, use a high-entropy random 32-byte code delivered separately. The client uses it as an Ed25519 seed. Store SHA-256 of the raw public key as code_hash. The secret_preimage argument carries that public key and a signature over the same tuple with Symbol("dropkey_code_v1"). Verify both hash and signature. This keeps the reusable secret out of transaction history for multi-winner drops. Short human passwords permit offline guessing and are excluded. Require both proofs when both gates are configured. Reject unexpected proofs.
 
 The browser creates private links. The separate optional code proof is currently contract-only. The fragment is a bearer secret. Never share it with a link preview service or include it in logs. Observing a signed transaction does not reveal the seed.
+
+## Link keys
+
+The sender's browser derives each link's seed, so the sender can make the link again. The root secret is a SEP-53 signature from the sender's wallet over a fixed message that names the site and the vault, or the PRF output of the sender's passkey. The seed is an HMAC-SHA256 of the vault, the creator and the drop's own terms under that secret. The drop id is not part of it, because the vault assigns the id after it receives the public key.
+
+The root secret stays in page memory and is never stored or sent. Whoever obtains that signature can open all of the sender's open shared links, so sign the message only on Dropkey's own site. A wallet or passkey that cannot produce a repeatable secret gets a random seed, and the app says that the link cannot be shown again.
+
+## Payout helper
+
+[drop_batch](../contracts/drop_batch/src/lib.rs) calls create on the vault once per drop. It has no storage, admin or balance. The creator authorizes the whole tree, including each create and each token transfer, so approving only the outer call moves nothing. The app sends at most 25 drops at a time. In testnet runs 25 XLM drops succeeded and 30 failed, most likely on the limit for events in one transaction.
 
 ## Roadmap · Post-quantum clawback authorization
 
