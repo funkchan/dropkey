@@ -89,6 +89,9 @@ export const settled=(page:Page)=>page.waitForFunction(()=>{
 const sizes={mobile:{width:390,height:844},desktop:{width:1440,height:900}};
 export const shots:string[]=[];
 export async function shoot(page:Page,name:string){
+  await page.setViewportSize({width:320,height:700});
+  const wide=await page.evaluate(()=>document.documentElement.scrollWidth-320);
+  if(wide>0)note("FAILED",name+" overflows at 320px by "+wide+"px");
   for(const [label,size] of Object.entries(sizes)){
     await page.setViewportSize(size);
     await page.waitForTimeout(450);

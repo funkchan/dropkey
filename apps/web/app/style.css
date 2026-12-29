@@ -18,8 +18,8 @@ code,output,.sum,.money,.corner,.amount small {font-family:var(--mono);font-vari
 .pill {display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:14px;font-weight:600}
 .pill .icon {width:16px;height:16px}
 .panel {background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(16px,2vw,26px)}
-.actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;width:100%}
-.empty {display:grid;justify-items:center;gap:14px;text-align:center;padding-block:48px;margin-top:24px;min-height:280px;align-content:center}
+.actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:10px;width:100%}
+.empty {display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:14px;text-align:center;padding-block:48px;margin-top:24px;min-height:280px;align-content:center}
 .empty h1 {margin:0}
 .empty>.icon {width:36px;height:36px}
 .empty .actions {max-width:460px}
