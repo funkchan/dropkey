@@ -16,6 +16,28 @@ export const expert=(h:string)=>"https://stellar.expert/explorer/testnet/tx/"+h;
 const bytes=(v:Uint8Array)=>xdr.ScVal.scvBytes(Buffer.from(v));
 const symbol=(s:string)=>xdr.ScVal.scvSymbol(s);
 const digest=(s:string)=>bytes(hash(Buffer.from(s,"utf8")));
+export const matches=(note:string,digest:Uint8Array)=>hash(Buffer.from(note,"utf8")).every((b:number,i:number)=>b===digest[i]);
+
+// Contract codes come from the vault for claim and clawback, and from the asset contract for transfers.
+const reasons:Record<string,string>={
+  "create:10":"This wallet does not have enough of that asset to fund the drop.",
+  "create:13":"This wallet has no trustline for that asset. Add it in your wallet first.",
+  "claim:3":"This drop has already been fully claimed.",
+  "claim:4":"This drop has expired.",
+  "claim:5":"This passkey has already claimed from this drop.",
+  "claim:6":"This link does not match the drop. Ask the sender for the full link.",
+  "clawback:3":"This drop is already closed.",
+  "clawback:10":"This drop has not expired yet.",
+  "transfer:6":"That Stellar account does not exist yet.",
+  "transfer:10":"There is not enough balance to send that amount.",
+  "transfer:13":"The destination has no trustline for that asset."
+};
+function explain(method:string,e:unknown){
+  const text=e instanceof Error?e.message:String(e);
+  const code=text.match(/Error\(Contract, #(\d+)\)/)?.[1];
+  if(/Account not found/i.test(text))return Error("This wallet is not funded on Stellar Testnet yet. Fund it with Friendbot and try again.");
+  return Error(reasons[method+":"+code]??"Stellar could not run this transaction."+(code?" Contract error "+code+".":" Try again in a moment."));
+}
 
 export function createArgs(creator:string,d:Draft,key:Keypair) {
   const fields:Record<string,xdr.ScVal>={
@@ -41,8 +63,8 @@ export async function simulate(target:string,method:string,args:xdr.ScVal[]) {
   // Simulation only. Channels supplies the actual fee-paying transaction source.
   const tx=transaction(new Account(Keypair.random().publicKey(),"0"),target,method,args);
   const sim=await server.simulateTransaction(tx);
-  if(!rpc.Api.isSimulationSuccess(sim)||!sim.result||rpc.Api.isSimulationRestore(sim))
-    throw Error("Simulation failed or archived state needs restoration.");
+  if(rpc.Api.isSimulationError(sim))throw explain(method,sim.error);
+  if(!sim.result||rpc.Api.isSimulationRestore(sim))throw Error("This drop is archived on Stellar and must be restored first.");
   const {body}=new Contract(target).call(method,...args);
   if(body.type!=="invokeHostFunction")throw Error("Invalid operation");
   return {result:sim.result,func:body.value.hostFunction};
@@ -66,5 +88,6 @@ export async function submit(tx:Parameters<typeof server.sendTransaction>[0]){
   return confirmed(result.hash);
 }
 export async function prepared(creator:string,target:string,method:string,args:xdr.ScVal[]){
-  return server.prepareTransaction(transaction(await server.getAccount(creator),target,method,args));
+  try{return await server.prepareTransaction(transaction(await server.getAccount(creator),target,method,args));}
+  catch(e){throw explain(method,e);}
 }

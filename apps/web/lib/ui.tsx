@@ -10,6 +10,13 @@ export function chain(){
     .then((module:{connect(config:Config):Chain})=>module.connect(config));
 }
 
+// Wallets reject with plain objects. Browsers describe a closed passkey prompt with a link to the spec.
+function describe(e:unknown){
+  const {name,message}=(e??{}) as {name?:string;message?:string};
+  if(name==="NotAllowedError"||/timed out or was not allowed/.test(message??""))return "No passkey was used. Try again whenever you are ready.";
+  return message||"Something went wrong. Try again.";
+}
+
 export function useAction(){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -17,7 +24,7 @@ export function useAction(){
     if(busy)return;
     setBusy(true);setError("");
     try{await fn(await chain());}
-    catch(e){setError(e instanceof Error?e.message:"Action failed");}
+    catch(e){setError(describe(e));}
     finally{setBusy(false);}
   }
   return {run,busy,notice:<p role="status">{busy?"Waiting for confirmation…":error}</p>};
@@ -35,7 +42,7 @@ export function Tx({hash}:{hash:string}){
   return <a href={"https://stellar.expert/explorer/testnet/tx/"+hash} target="_blank" rel="noreferrer">Stellar Expert ↗ {hash.slice(0,10)}…</a>;
 }
 export function Share({receipt}:{receipt:Receipt}){
-  return <section className="panel grid gap-3">
+  return <section className="panel grid gap-3 mt-6">
     <h2>Drop funded</h2>
     <Tx hash={receipt.hash}/>
     <p>Anyone with this private link can claim a slot. Save it before leaving.</p>

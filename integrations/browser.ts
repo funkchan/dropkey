@@ -4,7 +4,7 @@ import { SmartAccountKit, IndexedDBStorage } from "smart-account-kit";
 import QRCode from "qrcode";
 import type { Chain, Config, DropState } from "../apps/web/lib/api.ts";
 import { Keypair, TransactionBuilder, addr, claimArgs, confirmed, createArgs, empty,
-  i128, network, prepared, read, server, simulate, submit, u32, u64, url, xdr, scValToNative } from "./chain.ts";
+  i128, matches, network, prepared, read, server, simulate, submit, u32, u64, url, xdr, scValToNative } from "./chain.ts";
 
 let initialized=false;
 // The smart account checks one context rule per authorized call. Rule 0 is its default passkey rule.
@@ -30,7 +30,7 @@ export function connect(config:Config):Chain {
     });
     const res=await fetch(relay,{method:"POST",headers:{"content-type":"application/json"},
       body:JSON.stringify({func:func.toXdr("base64"),auth:[auth]})});
-    if(!res.ok)throw Error("Sponsorship unavailable or transaction declined.");
+    if(!res.ok)throw Error(res.status===429?"The gas sponsor is busy. Try again in a minute.":"The gas sponsor did not accept this. Try again in a minute.");
     return confirmed((await res.json()).hash);
   }
   async function get(id:bigint){
@@ -51,7 +51,7 @@ export function connect(config:Config):Chain {
       if(session)return session.contractId;
       if(mode!=="new")throw Error("No saved passkey session. Connect your existing passkey.");
       const created=await kit.createWallet("Dropkey","Dropkey Testnet",{autoSubmit:true});
-      if(!created.contractId||!created.submitResult?.success)throw Error("Smart account deployment did not confirm.");
+      if(!created.contractId||!created.submitResult?.success)throw Error("Your passkey account could not be set up on Stellar. Try again in a minute.");
       await confirmed(created.submitResult.hash);
       return created.contractId;
     },
@@ -61,7 +61,8 @@ export function connect(config:Config):Chain {
       const args=createArgs(creator,draft,key);
       const receipt=account?await sponsored(vault,"create",args):await signed(creator,"create",args);
       if(typeof receipt.value!=="bigint")throw Error("No drop ID returned. Check "+receipt.hash);
-      const link=location.origin+"/claim/"+receipt.value+"#"+key.secret();
+      // The fragment never reaches a server. It carries the key and the note, which only exists on-chain as a hash.
+      const link=location.origin+"/claim/"+receipt.value+"#"+key.secret()+(draft.note?"."+encodeURIComponent(draft.note):"");
       return {url:link,hash:receipt.hash,qr:await QRCode.toDataURL(link,{width:256,margin:4})};
     },
     get,
@@ -78,10 +79,23 @@ export function connect(config:Config):Chain {
       const result=creator.startsWith("C")?await sponsored(vault,"clawback",args):await signed(creator,"clawback",args);
       return result.hash;
     },
+    openLink(d,fragment){
+      if(d.terms.code_hash)throw Error("This drop needs a separate code, which this page does not support yet.");
+      const dot=fragment.indexOf(".");
+      const seed=dot<0?fragment:fragment.slice(0,dot);
+      if(d.terms.link_key){
+        if(!seed)throw Error("This link is incomplete. Open the full link from the sender, including everything after the #.");
+        let key:Keypair|undefined;
+        try{key=Keypair.fromSecret(seed);}catch{/* reported below */}
+        if(!key?.rawPublicKey().every((b:number,i:number)=>b===d.terms.link_key?.[i]))
+          throw Error("This link does not match the drop. Ask the sender for the full link.");
+      }
+      let note="";
+      try{note=dot<0?"":decodeURIComponent(fragment.slice(dot+1));}catch{/* an altered note is not shown */}
+      return {seed,note:note&&matches(note,d.terms.metadata_hash)?note:""};
+    },
     async claim(d,seed,account){
-      if(d.terms.code_hash)throw Error("Additional code proof required.");
       const key=d.terms.link_key?Keypair.fromSecret(seed):undefined;
-      if(key&&!key.rawPublicKey().every((b:number,i:number)=>b===d.terms.link_key?.[i]))throw Error("Incorrect private link.");
       return (await sponsored(vault,"claim",claimArgs(vault,d.id,account,key))).hash;
     },
     async balances(account){
@@ -101,6 +115,7 @@ export function connect(config:Config):Chain {
       });
     },
     async send(account,asset,to,amount){
+      try{addr(to);}catch{throw Error("That is not a valid Stellar address.");}
       return (await sponsored(asset,"transfer",[addr(account),addr(to),i128(amount)])).hash;
     }
   };

@@ -68,7 +68,7 @@ function Planner({index,lock}:{index:number; lock:(v:boolean)=>void}) {
         <p>{note}</p>
         <p>{kind.days} days · Private link</p>
       </article>
-      <small>{config.vault?"Only the note hash is stored on-chain.":"Testnet deployment not configured."}</small>
+      <small>{config.vault?"Your note travels in the private link. Only its hash goes on-chain.":"Testnet deployment not configured."}</small>
     </div>
   </section>;
 }
