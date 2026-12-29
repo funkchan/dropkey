@@ -33,7 +33,17 @@ export function connect(config:Config):Chain {
     if(!signed.hash().every((byte:number,i:number)=>byte===tx.hash()[i]))throw Error("Wallet changed transaction");
     return submit(signed);
   }
-  async function sponsored(target:string,method:string,args:xdr.ScVal[]){
+  async function claims(account:string){
+    const latest=await server.getLatestLedger();
+    const page=await server.getEvents({startLedger:Math.max(1,latest.sequence-10000),limit:20,
+      filters:[{type:"contract",contractIds:[vault],topics:[[xdr.ScVal.scvSymbol("DropClaimed").toXdr("base64"),"*",addr(account).toXdr("base64")]]}]});
+    return [...page.events].reverse().map((event:{txHash:string;topic:readonly xdr.ScVal[];value:xdr.ScVal})=>{
+      const {paid,asset}=scValToNative(event.value);
+      return {hash:event.txHash,id:scValToNative(event.topic[1]) as bigint,paid,asset};
+    });
+  }
+  // `landed` finds the transaction when it succeeded but the sponsor's reply was lost.
+  async function sponsored(target:string,method:string,args:xdr.ScVal[],landed?:()=>Promise<string|undefined>){
     if(!kit)throw Error("Connect a passkey first.");
     const {func,result}=await simulate(target,method,args);
     if(result.auth.length!==1)throw Error("Unexpected authorization count");
@@ -42,6 +52,8 @@ export function connect(config:Config):Chain {
     });
     const res=await fetch(relay,{method:"POST",headers:{"content-type":"application/json"},
       body:JSON.stringify({func:func.toXdr("base64"),auth:[auth]})});
+    const found=res.ok||res.status===429?undefined:await landed?.();
+    if(found)return confirmed(found);
     if(!res.ok)throw Error(res.status===429?"The gas sponsor is busy. Try again in a minute.":"The gas sponsor did not accept this. Try again in a minute.");
     return confirmed((await res.json()).hash);
   }
@@ -112,7 +124,7 @@ export function connect(config:Config):Chain {
     async claim(d,link,account){
       if(link.bound&&link.bound.to!==account)throw Error("This payment is reserved for "+link.bound.to+". You are signed in as "+account+".");
       const args=claimArgs(vault,d.id,account,link.bound?.signature??(link.seed?Keypair.fromSecret(link.seed):undefined));
-      return (account.startsWith("C")?await sponsored(vault,"claim",args):await signed(account,"claim",args)).hash;
+      return (account.startsWith("C")?await sponsored(vault,"claim",args,async()=>(await claims(account)).find(c=>c.id===d.id)?.hash):await signed(account,"claim",args)).hash;
     },
     async balances(account){
       return Promise.all(Object.entries(tokens).map(async([name,asset]):Promise<[string,bigint]>=>{
@@ -121,15 +133,7 @@ export function connect(config:Config):Chain {
         return [name,amount];
       }));
     },
-    async activity(account){
-      const latest=await server.getLatestLedger();
-      const page=await server.getEvents({startLedger:Math.max(1,latest.sequence-10000),limit:20,
-        filters:[{type:"contract",contractIds:[vault],topics:[[xdr.ScVal.scvSymbol("DropClaimed").toXdr("base64"),"*",addr(account).toXdr("base64")]]}]});
-      return [...page.events].reverse().map((event:{txHash:string;topic:readonly xdr.ScVal[];value:xdr.ScVal})=>{
-        const {paid,asset}=scValToNative(event.value);
-        return {hash:event.txHash,id:scValToNative(event.topic[1]),paid,asset};
-      });
-    },
+    activity:claims,
     async send(account,asset,to,amount){
       try{addr(to);}catch{throw Error("That is not a valid Stellar address.");}
       return (await sponsored(asset,"transfer",[addr(account),addr(to),i128(amount)])).hash;

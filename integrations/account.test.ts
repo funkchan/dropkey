@@ -41,13 +41,16 @@ function device(outcomes:("ok"|"fail"|"lost")[]){
 test("a failed setup is finished with the same passkey",async()=>{
   const {open,state}=device(["fail","fail","ok"]);
   await assert.rejects(open(),/will be reused/);
-  await assert.rejects(open(),/will be reused/);
+  assert.equal(await open(),contractId);
+  assert.equal(state.passkeys,1);
+});
+test("one slow or failed reply is retried without asking the person",async()=>{
+  const {open,state}=device(["fail","ok"]);
   assert.equal(await open(),contractId);
   assert.equal(state.passkeys,1);
 });
 test("an account that was created despite a lost reply is found",async()=>{
   const {open,state,storage}=device(["lost"]);
-  await assert.rejects(open());
   assert.equal(await open(),contractId);
   assert.equal(state.passkeys,1);
   assert.equal((await storage.get("passkey-1"))?.creationLedger,7);

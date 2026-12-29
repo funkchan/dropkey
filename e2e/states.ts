@@ -78,6 +78,7 @@ try{
   const payout=await drop(1,12n,10,2592000,"INV-2026-0412");
   const bounty=await drop(3,20n,1,1209600,"Fix the login bug");
   const single=await drop(0,1n,1,604800);
+  const lost=await drop(0,1n,1,604800);
   const interrupted=await drop(0,1n,1,604800);
   await step("claim themes",async()=>{
     const {page}=await open(browser);
@@ -142,6 +143,21 @@ try{
     await page.getByRole("button",{name:/^Claim .*Passkey/}).click();
     await page.getByRole("heading",{name:/claimed/}).waitFor({timeout:120000});
     check((await device.credentials()).length===1,"the retry finished setup with the same passkey");
+  });
+  await step("lost replies",async()=>{
+    const {context,page}=await open(browser);
+    const device=await authenticator(context,page);
+    // Both transactions really happen. The page only sees a failed reply.
+    await page.route("**/api/channels",async r=>{
+      if(r.request().method()!=="POST")return r.continue();
+      await r.fetch({timeout:90000});
+      await page.waitForTimeout(6000);
+      return r.fulfill({status:400,json:{success:false}});
+    });
+    await page.goto(lost.url);
+    await page.getByRole("button",{name:/^Claim .*Passkey/}).click();
+    await page.getByRole("heading",{name:/claimed/}).waitFor({timeout:180000});
+    check((await device.credentials()).length===1,"a claim completes with one passkey when both sponsor replies are lost");
   });
   await step("giveaway claim, repeat, filled, re-drop",async()=>{
     const {context,page}=await open(browser);

@@ -53,7 +53,7 @@ export const sponsor:Sponsor=async(body,config,apiKey)=>{
         Address.fromScVal(transfer.args[1]).toString()!==config.vault)throw Error("Unexpected nested transfer");
     }
   }
-  const client=new ChannelsClient({baseUrl:"https://channels.openzeppelin.com/testnet",apiKey});
+  const client=new ChannelsClient({baseUrl:"https://channels.openzeppelin.com/testnet",apiKey,timeout:60000});
   const result=await client.submitSorobanTransaction({func,auth});
   if(typeof result.hash!=="string"||!/^[a-f0-9]{64}$/i.test(result.hash))throw Error("Channels returned no transaction hash");
   return result.hash;

@@ -36,13 +36,13 @@ export async function openAccount(kit:Kit,storage:Pick<StorageAdapter,"update">,
   const pending=await unfinished(kit);
   // "occupied" means the account exists. Without its creation record it cannot be verified, so start over.
   if(pending&&(pending.deploymentStatus!=="occupied"||await birth(pending.contractId)))return resume(kit,storage,pending,birth);
-  let created:Awaited<ReturnType<Kit["createWallet"]>>;
-  try{created=await kit.createWallet("Dropkey","Dropkey Testnet",{autoSubmit:true});}
-  catch(e){
-    // A closed passkey prompt saves nothing and keeps its own message.
-    if(await unfinished(kit))throw Error(failed);
-    throw e;
-  }
-  if(!created.submitResult?.success)throw Error(failed);
-  return created.contractId;
+  let problem:unknown;
+  try{
+    const created=await kit.createWallet("Dropkey","Dropkey Testnet",{autoSubmit:true});
+    if(created.submitResult?.success)return created.contractId;
+  }catch(e){problem=e;}
+  // The sponsor can be slow, so try once more. A closed passkey prompt saves nothing and keeps its own message.
+  const saved=await unfinished(kit);
+  if(!saved)throw problem??Error(failed);
+  return resume(kit,storage,saved,birth);
 }
