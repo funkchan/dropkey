@@ -29,9 +29,18 @@ The browser creates private links. The separate optional code proof is currently
 
 ## Link keys
 
-The sender's browser derives each link's seed, so the sender can make the link again. The root secret is a SEP-53 signature from the sender's wallet over a fixed message that names the site and the vault, or the PRF output of the sender's passkey. The seed is an HMAC-SHA256 of the vault, the creator and the drop's own terms under that secret. The drop id is not part of it, because the vault assigns the id after it receives the public key.
+The sender's browser derives each link's seed, so the sender can make the link again. The root secret is one of two things.
 
-The root secret stays in page memory and is never stored or sent. Whoever obtains that signature can open all of the sender's open shared links, so sign the message only on Dropkey's own site. A wallet or passkey that cannot produce a repeatable secret gets a random seed, and the app says that the link cannot be shown again.
+- A SEP-53 signature from the sender's wallet over a fixed message that names the purpose, version, site, vault and network.
+- The PRF output of the sender's passkey for an input with the same purpose, version, network and vault. A WebAuthn signature is different every time, so it is never used as a root.
+
+The seed is HKDF-SHA256 of that root. The info field is the XDR of a purpose tag, version, network, vault, creator and the drop's own terms. The link holds the seed, never the signature.
+
+The drop id is not part of the seed, because the vault assigns the id after it receives the public key. The signature for each claim does cover the network, vault, drop id and recipient, so it works for one address on one drop.
+
+The root secret stays in page memory and is never stored or sent. Whoever obtains it can open all of the sender's open shared links, so sign the message only on Dropkey's own site. A wallet or passkey that cannot produce a repeatable secret gets a random seed, and the app says that the link cannot be shown again.
+
+`linkVersion` in [chain.ts](../integrations/chain.ts) is part of the message, the PRF input and the info field. Raising it gives all later links new keys. It does not revoke links that are already funded. Their public keys are fixed on-chain, and the vault has no way to change a key or cancel early. Links made under an earlier version keep working but cannot be shown again.
 
 ## Payout helper
 
