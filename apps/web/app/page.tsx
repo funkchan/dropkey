@@ -28,6 +28,7 @@ export default function Home() {
       </button>)}
     </section>
     {index===1?<Payouts days={kinds[1].days} lock={lock}/>:<Planner key={index} index={index} lock={lock}/>}
+    <small className="mt-6">Roadmap · Blend v2.1 yield on unclaimed funds · ML-DSA-65 clawback lock</small>
   </main>;
 }
 
@@ -49,8 +50,6 @@ function Planner({index,lock}:{index:number; lock:(v:boolean)=>void}) {
       </div>
       {index!==0 && <label>Recipients<input inputMode="numeric" value={slots} onChange={e=>setSlots(e.target.value)}/></label>}
       <label>{kind.field}<input maxLength={80} value={note} onChange={e=>setNote(e.target.value)}/></label>
-      <label><input type="checkbox" disabled/> Blend v2.1 yield · Phase 3</label>
-      <label><input type="checkbox" disabled/> ML-DSA-65 clawback lock · Phase 3</label>
       <output>{result ? "Total · "+display(result.total)+" "+asset : "Enter a positive amount (up to 7 decimals) and a valid recipient count."}</output>
       <button className="primary" disabled={!result||busy||!config.tokens[asset]||!config.vault}
         onClick={()=>run(async c=>{
