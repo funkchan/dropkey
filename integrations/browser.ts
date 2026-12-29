@@ -10,6 +10,8 @@ import { Keypair, TransactionBuilder, addr, claimArgs, confirmed, createArgs, em
   i128, network, prepared, read, server, simulate, submit, u32, u64, url, xdr, scValToNative } from "./chain.ts";
 
 let initialized=false;
+// One search covers 10,000 ledgers. Starting exactly that far back stops just before the newest one.
+const since=(latest:number)=>Math.max(1,latest-9990);
 // The smart account checks one context rule per authorized call. Rule 0 is its default passkey rule.
 // A re-drop authorizes create plus the nested token transfer, so it needs two.
 const calls=(node:xdr.SorobanAuthorizedInvocation):number=>node.subInvocations.reduce((n,child)=>n+calls(child),1);
@@ -22,7 +24,7 @@ export function connect(config:Config):Chain {
   // A new account emits events when it is created, which gives its creation transaction.
   async function birth(contract:string){
     const {sequence}=await server.getLatestLedger();
-    const {events}=await server.getEvents({startLedger:Math.max(1,sequence-10000),limit:1,filters:[{type:"contract",contractIds:[contract]}]});
+    const {events}=await server.getEvents({startLedger:since(sequence),limit:1,filters:[{type:"contract",contractIds:[contract]}]});
     return events[0]&&{hash:events[0].txHash,ledger:events[0].ledger};
   }
   const claimUrl=(id:bigint,fragment:string)=>origin+"/claim/"+id+"#"+fragment;
@@ -35,7 +37,7 @@ export function connect(config:Config):Chain {
   }
   async function claims(account:string){
     const latest=await server.getLatestLedger();
-    const page=await server.getEvents({startLedger:Math.max(1,latest.sequence-10000),limit:20,
+    const page=await server.getEvents({startLedger:since(latest.sequence),limit:20,
       filters:[{type:"contract",contractIds:[vault],topics:[[xdr.ScVal.scvSymbol("DropClaimed").toXdr("base64"),"*",addr(account).toXdr("base64")]]}]});
     return [...page.events].reverse().map((event:{txHash:string;topic:readonly xdr.ScVal[];value:xdr.ScVal})=>{
       const {paid,asset}=scValToNative(event.value);
