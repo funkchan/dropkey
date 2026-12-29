@@ -9,8 +9,8 @@ export function pageHeaders(nonce:string,origin:string):Record<string,string>{
     // The wallet picker adds its own style elements, which cannot carry a nonce.
     "style-src":"'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src":"https://fonts.gstatic.com",
-    // QR codes are data URLs. The rest are wallet icons.
-    "img-src":"'self' data: https://stellar.creit.tech/wallet-icons/ https://uni.onekey-asset.com/static/logo/ https://scopuly.com/img/logo/",
+    // QR codes are data URLs. Wallet icons are in public/wallets.
+    "img-src":"'self' data:",
     "base-uri":"'none'",
     "form-action":"'none'",
     "frame-ancestors":"'none'"

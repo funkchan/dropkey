@@ -24,7 +24,7 @@ const reasons:Record<string,string>={
   "create:13":"This wallet has no trustline for that asset. Add it in your wallet first.",
   "claim:3":"This drop has already been fully claimed.",
   "claim:4":"This drop has expired.",
-  "claim:5":"This passkey has already claimed from this drop.",
+  "claim:5":"You already claimed this drop.",
   "claim:13":"Your wallet has no trustline for this asset. Add it in your wallet, then claim again.",
   "claim:6":"This link does not match the drop. Ask the sender for the full link.",
   "clawback:3":"This drop is already closed.",
@@ -37,7 +37,7 @@ function explain(method:string,e:unknown){
   const text=e instanceof Error?e.message:String(e);
   const code=text.match(/Error\(Contract, #(\d+)\)/)?.[1];
   if(/Account not found/i.test(text))return Error("This wallet is not funded on Stellar Testnet yet. Fund it with Friendbot and try again.");
-  return Error(reasons[method+":"+code]??"Stellar could not run this transaction."+(code?" Contract error "+code+".":" Try again in a moment."));
+  return Object.assign(Error(reasons[method+":"+code]??"Stellar could not run this transaction."+(code?" Contract error "+code+".":" Try again in a moment.")),{code:method+":"+code});
 }
 
 export function createArgs(creator:string,d:Draft,key:Keypair) {

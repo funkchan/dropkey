@@ -11,9 +11,10 @@ export type Link = {note:string; seed?:string; bound?:{to:string; signature:Uint
 export type Payment = {to:string; amount:bigint; id:bigint; hash:string; url:string};
 export type Receipt = {hash:string; url:string; qr:string};
 export type Activity = {hash:string; id:bigint; paid:bigint; asset:string};
+export type Progress = "passkey"|"wallet"|"stellar";
 export interface Chain {
   wallet():Promise<string>;
-  passkey(mode:"new"|"connect"|"restore"):Promise<string>;
+  passkey(mode:"new"|"connect"|"switch"|"restore"):Promise<string>;
   fund(draft:Draft,account?:string):Promise<Receipt>;
   payout(draft:Omit<Draft,"amount"|"slots">,rows:{to:string;amount:bigint}[],onFunded:(payments:Payment[])=>void):Promise<void>;
   get(id:bigint):Promise<DropState>;

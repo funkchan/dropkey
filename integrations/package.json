@@ -11,6 +11,7 @@
     "@stellar/stellar-sdk": "^17.4.0",
     "@creit.tech/stellar-wallets-kit": "^2.7.1",
     "@openzeppelin/relayer-plugin-channels": "0.21.1",
+    "@simplewebauthn/browser": "13.3.0",
     "smart-account-kit": "0.11.1",
     "qrcode": "^1.5.4",
     "buffer": "^6.0.3"

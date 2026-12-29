@@ -13,4 +13,4 @@ export function middleware(request:NextRequest){
   return response;
 }
 // Everything except the API and static files is a page, including "not found".
-export const config={matcher:"/((?!api/|_next/static/|brand/|stellar\\.mjs$).*)"};
+export const config={matcher:"/((?!api/|_next/static/|brand/|wallets/|stellar\\.mjs$).*)"};

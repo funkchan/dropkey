@@ -8,6 +8,7 @@ test("pages run only their own scripts and reach only Stellar and the relay",()=
   assert.equal(policy["default-src"],"'none'");
   assert.equal(policy["script-src"],"'self' 'nonce-abc'");
   assert.deepEqual(policy["connect-src"].split(" "),["https://soroban-testnet.stellar.org","https://horizon-testnet.stellar.org","https://dropkey.test/api/channels"]);
+  assert.equal(policy["img-src"],"'self' data:");
   assert(!headers["Content-Security-Policy"].includes("cloudflareinsights"));
   assert.equal(headers["Referrer-Policy"],"no-referrer");
 });
