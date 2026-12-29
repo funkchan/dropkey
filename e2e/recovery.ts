@@ -1,7 +1,8 @@
 // A passkey on a new device, links shown again, large payouts and wallets that cannot sign messages.
 import {readFileSync,writeFileSync} from "node:fs";
 import type {Page} from "playwright";
-import {Keypair,addr,read,server} from "../integrations/chain.ts";
+import {Keypair,addr,claimArgs,createArgs,draftTerms,hash,prepared,read,server,simulate,submit,u64} from "../integrations/chain.ts";
+import {linkKey,linkMessage} from "../integrations/keys.ts";
 import {authenticator,base,check,clean,issues,launch,open,record,redact,shoot,shots,vaultId} from "./harness.ts";
 
 const {vault,tokens}=vaultId;
@@ -74,6 +75,58 @@ try{
     await dialog.getByRole("button",{name:"Copy private link"}).click();
     plain=await copied(page);
     check(plain===link.split(".Lunch")[0],"another browser makes the same link without the note, and says so");
+  });
+  await step("The same drop twice in one second",async()=>{
+    const twin=Keypair.random();
+    await server.requestAirdrop(twin.publicKey());
+    const {context,page}=await open(browser,{wallet:{key:twin}});
+    // The page's clock stands still, so both drops get the same expiry.
+    await context.addInitScript(at=>{Date.now=()=>at;},Date.now());
+    const first=await fund(page,"1.5");
+    await page.getByRole("button",{name:"Create another drop"}).click();
+    await page.getByLabel("Amount per recipient").fill("1.5");
+    await page.getByRole("button",{name:/Fund/}).click();
+    await page.getByText("Drop funded").waitFor({timeout:90000});
+    const second=await linkOn(page),parts=[first,second].map(url=>url.match(/claim\/(\d+)#(S[A-Z2-7]{55})$/)!);
+    const [a,b]=await Promise.all(parts.map(p=>read(vault,"get",u64(BigInt(p[1]))))) as {terms:{expires_ms:bigint;per_slot:bigint}}[];
+    check(a.terms.expires_ms===b.terms.expires_ms&&a.terms.per_slot===b.terms.per_slot,"two drops have the same amount and expiry second");
+    check(parts[0][1]!==parts[1][1]&&parts[0][2]!==parts[1][2],"their links have different keys");
+    const opens=(id:string,key:string)=>simulate(vault,"claim",claimArgs(vault,BigInt(id),twin.publicKey(),Keypair.fromSecret(key))).then(()=>true,()=>false);
+    check(await opens(parts[1][1],parts[1][2])&&!await opens(parts[1][1],parts[0][2])&&!await opens(parts[0][1],parts[1][2]),"the vault refuses each link's key for the other drop");
+    await dashboard(page);
+    const again:string[]=[];
+    for(const n of [0,1]){
+      await page.getByRole("button",{name:"Show link"}).nth(n).click();
+      const dialog=page.getByRole("dialog",{name:"Your private link"});
+      await dialog.getByRole("button",{name:"Copy private link"}).click({timeout:30000});
+      again.push(await copied(page));
+      await page.keyboard.press("Escape");
+    }
+    check(again.sort().join()===[first,second].sort().join(),"the dashboard makes both links again");
+  });
+  await step("Links from earlier versions",async()=>{
+    const early=Keypair.random(),me=early.publicKey(),saved:string[]=[];
+    await server.requestAirdrop(me);
+    for(const version of [1,2]){
+      const draft={occasion:0,asset:tokens.XLM,amount:BigInt(version)*10000000n,slots:1,expires:BigInt(Math.floor(Date.now()/1000)+86400)*1000n,note:""};
+      const root=early.sign(hash(Buffer.from("Stellar Signed Message:\n"+linkMessage(base,vault,version))));
+      const key=await linkKey(new Uint8Array(root),vault,me,draftTerms(draft),version),tx=await prepared(me,vault,"create",createArgs(me,draft,key));
+      tx.sign(early);
+      saved.push(base+"/claim/"+(await submit(tx)).value+"#"+key.secret());
+    }
+    const asked:string[]=[],{page}=await open(browser,{wallet:{key:early,asked}});
+    await dashboard(page,false);
+    for(const [i,amount] of [[1,"2.00"],[0,"1.00"]] as const){
+      await page.getByRole("row",{name:new RegExp(amount.replace(".","\\.")+" XLM")}).getByRole("button",{name:"Show link"}).click();
+      const dialog=page.getByRole("dialog",{name:"Your private link"});
+      await dialog.getByRole("button",{name:"Copy private link"}).click({timeout:30000});
+      check(await copied(page)===saved[i],"a version "+(i+1)+" link is made again");
+      await page.keyboard.press("Escape");
+    }
+    check(asked.join()==="message,message","each earlier version takes one signature: "+asked);
+    await page.goto(saved[0]);
+    await page.getByRole("button",{name:/^Claim .*Passkey/}).waitFor({timeout:30000});
+    check(true,"and an old link still opens");
   });
   await step("A passkey on a new device",async()=>{
     const first=await open(browser),device=await authenticator(first.context,first.page);
