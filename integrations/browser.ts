@@ -131,7 +131,9 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
     const found=res?.status===429?undefined:await landed?.();
     if(found)return confirmed(found);
     throw Object.assign(Error(res?.status===429?"Many people are claiming right now, so the fee sponsor is busy. Nothing was sent. Try again in a minute.":
-      "The fee sponsor didn’t accept this, so nothing was sent. Try again in a minute."),{code:"sponsor"});
+      // A lost reply can hide a success. A claim is checked above and works once, but other calls could pay twice.
+      landed?"The fee sponsor didn’t accept this, so nothing was sent. Try again in a minute.":
+      "The fee sponsor didn’t confirm this. Refresh to see if it went through before you try again."),{code:"sponsor"});
   }
   async function get(id:bigint){
     const d=await read(vault,"get",u64(id)) as Omit<DropState,"id">|undefined;
