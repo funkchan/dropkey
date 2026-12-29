@@ -1,30 +1,29 @@
 "use client";
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {useParams} from "next/navigation";
 import {display} from "../../../money";
-import {Copy,DropCard,Icon,Paused,Perks,Problem,Submit,Tx,useAction,chain,describe,useSponsor,type Failure} from "../../../lib/ui";
+import {Copy,DropCard,Icon,Paused,Perks,Problem,Submit,Tx,useAction,chain,useSponsor} from "../../../lib/ui";
+import {describe,type Failure} from "../../../lib/failure";
 import {assetName} from "../../../lib/config";
 import {short,timeLeft,when} from "../../../lib/format";
 import {connected} from "../../../lib/memory";
 import type {DropState,Link} from "../../../lib/api";
 
-// Only shapes the placeholder. openLink() does the real checks once the drop is loaded.
+// Which parts the link has, so the placeholder gets the right rows. Their contents are not shown, because
+// anyone can write them. openLink() checks them against the drop first.
 function outline(fragment:string){
-  const [first,...rest]=fragment.split(".");
-  const to=/^[GC][A-Z2-7]{55}$/.test(first)?first:undefined;
-  let note="";
-  try{note=decodeURIComponent(rest.slice(to?1:0).join("."));}catch{/* shown without a note */}
-  return {to,note};
+  const [first,...rest]=fragment.split("."),bound=/^[GC][A-Z2-7]{55}$/.test(first);
+  return {bound,note:rest.length>(bound?1:0)};
 }
 
 const Reserved=({to}:{to:string})=><p className="reserved"><strong>Reserved for <code title={to}>{short(to)}</code></strong><br/>Only this account can claim it.</p>;
 
-function Loading({shape:{to,note}}:{shape:ReturnType<typeof outline>}){
-  return <DropCard loading occasion={0} amount="00.00" asset="XLM" corner="0d 00h left" left="1 of 1 left" note={note}>
-    {to&&<Reserved to={to}/>}
-    <Perks wallet={to?.startsWith("G")}/>
+function Loading({shape:{bound,note}}:{shape:ReturnType<typeof outline>}){
+  return <DropCard loading occasion={0} amount="00.00" asset="XLM" corner="0d 00h left" left="1 of 1 left" note={note?"Loading":""}>
+    {bound&&<p className="reserved"><strong>Loading</strong><br/>Loading</p>}
+    <Perks/>
     <button className="primary" disabled><Icon name="passkey"/>Claim</button>
-    {!to&&<button disabled>Use existing passkey</button>}
+    {!bound&&<button disabled>Use existing passkey</button>}
   </DropCard>;
 }
 
@@ -35,7 +34,7 @@ export default function Claim(){
   const [failure,setFailure]=useState<Failure>();
   const [link,setLink]=useState<Link>();
   const [linkProblem,setLinkProblem]=useState("");
-  const [shape,setShape]=useState<ReturnType<typeof outline>>({to:undefined,note:""});
+  const [shape,setShape]=useState<ReturnType<typeof outline>>({bound:false,note:false});
   const [other,setOther]=useState("");
   const [hash,setHash]=useState("");
   const [time,setTime]=useState(0);
@@ -43,6 +42,8 @@ export default function Claim(){
   const [able,setAble]=useState(true);
   const [paidFee,setPaidFee]=useState(false);
   const {busy,label,run,status,error,problem}=useAction();
+  const acting=useRef(false);
+  acting.current=busy;
   useEffect(()=>{
     setShape(outline(location.hash.slice(1)));
     setAble("PublicKeyCredential" in window);
@@ -57,12 +58,17 @@ export default function Claim(){
         setDrop(result);setFailure(undefined);setTime(Date.now());
         // Check the link before asking for a passkey.
         try{setLink(c.openLink(result,location.hash.slice(1)));setLinkProblem("");}
-        catch(e){setLink(undefined);setLinkProblem((e as Error).message);}
+        catch(e){setLink(undefined);setLinkProblem(describe(e).message);}
       }catch(e){if(!stopped&&!loaded)setFailure(describe(e));}
     }
-    void refresh();
-    const timer=setInterval(refresh,12000);
-    return ()=>{stopped=true;clearInterval(timer);};
+    // The next check is set only when this one has ended, retries included, and waits while a claim is running.
+    let timer:ReturnType<typeof setTimeout>;
+    async function poll(){
+      if(!acting.current)await refresh();
+      if(!stopped)timer=setTimeout(poll,12000);
+    }
+    void poll();
+    return ()=>{stopped=true;clearTimeout(timer);};
   },[id]);
   const bound=link?.bound?.to;
   const byWallet=!!bound?.startsWith("G");

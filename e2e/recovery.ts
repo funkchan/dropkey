@@ -106,7 +106,7 @@ try{
     check(await found.getAttribute("title")===account,"a new device opens the same account with the synced passkey");
     await second.page.getByText("2.00",{exact:true}).first().waitFor({timeout:30000});
     const hosts=[...new Set(sent.filter(r=>r.url.startsWith("http")).map(r=>new URL(r.url).host))];
-    check(hosts.every(h=>h===new URL(base).host||h.endsWith(".stellar.org"))&&sent.some(r=>r.url.startsWith(base+"/api/lookup/")),"the account came from Dropkey's own lookup: "+hosts);
+    check(hosts.every(h=>h===new URL(base).host||h.endsWith(".stellar.org"))&&["challenge","account"].every(path=>sent.filter(r=>r.url===base+"/api/lookup/"+path).length===1),"the account came from Dropkey's own lookup, after one signed challenge: "+hosts);
     await second.page.getByLabel("Amount").fill("1");
     await second.page.getByRole("button",{name:/Re-Drop/}).click();
     await second.page.getByRole("button",{name:"Create link"}).click();

@@ -90,11 +90,16 @@ try{
   check(paid.source_account===alice.publicKey()&&paid.fee_account!==alice.publicKey()&&paid.fee_account!==sender.publicKey(),"a third party paid the wallet recipient's fee");
 
   console.log("Wallet recipient while the sponsor refuses");
-  await thief.page.route("**/api/channels",r=>r.request().method()==="POST"?r.fulfill({status:429}):r.continue());
+  let code=410;
+  await thief.page.route("**/api/claims",r=>r.fulfill({status:code}));
   await thief.page.goto(links[bob.publicKey()]);
   await thief.page.getByRole("button",{name:/with your wallet/}).click();
   const own=thief.page.getByRole("button",{name:/pay the fee/});
   await own.waitFor({timeout:60000});
+  check(await thief.page.getByText("That took longer than a minute, so nothing was sent. Claim again and approve it right away.").isVisible(),"a slow approval is explained, and paying the fee is offered");
+  code=429;
+  await thief.page.getByRole("button",{name:/with your wallet/}).click();
+  await thief.page.getByText(/the fee sponsor is busy/).waitFor({timeout:60000});
   await shoot(thief.page,"14-claim-error-sponsor-busy-wallet");
   await own.click();
   await thief.page.getByRole("heading",{name:"4.50 XLM claimed"}).waitFor({timeout:120000});

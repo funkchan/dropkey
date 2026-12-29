@@ -1,7 +1,8 @@
 import { Account, Address, BASE_FEE, Contract, Keypair, Networks, StrKey, TransactionBuilder,
   hash, nativeToScVal as val, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
-import type { Draft, DropState } from "../apps/web/lib/api.ts";
+import type { Activity, Draft, DropState } from "../apps/web/lib/api.ts";
+import {isNotice,notice} from "../apps/web/lib/failure.ts";
 
 export { Address, Keypair, hash, Networks, TransactionBuilder, rpc, scValToNative, xdr };
 export const url="https://soroban-testnet.stellar.org";
@@ -34,11 +35,10 @@ const reasons:Record<string,string>={
   "transfer:13":"That account cannot receive this asset yet. Ask its owner to add the asset in their wallet, or send XLM."
 };
 function explain(method:string,e:unknown){
+  if(isNotice(e))return e;
   const text=e instanceof Error?e.message:String(e);
   const code=text.match(/Error\(Contract, #(\d+)\)/)?.[1];
-  if(/^Stellar is busy/.test(text))return Error(text);
-  if(/Account not found/i.test(text))return Object.assign(Error("This wallet has no XLM on Stellar Testnet yet, so it can’t send anything. Get free test XLM, then try again."),{code:"unfunded"});
-  return Object.assign(Error(reasons[method+":"+code]??"Stellar could not run this transaction, so nothing was sent. Try again in a moment."),{code:method+":"+code});
+  return notice(reasons[method+":"+code]??"Stellar could not run this transaction, so nothing was sent. Try again in a moment.",{code:method+":"+code});
 }
 
 export type Terms=Pick<DropState["terms"],"asset"|"occasion"|"per_slot"|"slots"|"expires_ms"|"metadata_hash">;
@@ -56,9 +56,11 @@ export const createArgs=(creator:string,d:Draft,key:Keypair)=>[addr(creator),ter
 // The batch contract runs `create` once for each item, under one approval.
 export const batchArgs=(creator:string,vault:string,drops:[Draft,Keypair][])=>
   [addr(creator),addr(vault),xdr.ScVal.scvVec(drops.map(([d,key])=>createArgs(creator,d,key)[1]))];
-// Everything on-chain that identifies a drop apart from its key. Link keys are derived from it.
+// Everything on-chain that identifies a drop apart from its key. Link keys are derived from it. A higher
+// version gives every later link a new key.
+export const linkVersion=2;
 export const keyMessage=(vault:string,creator:string,t:Terms)=>
-  xdr.ScVal.scvVec([symbol("dropkey_key_v1"),digest(network),addr(vault),addr(creator),termsValue(t)]).toXdr();
+  xdr.ScVal.scvVec([symbol("dropkey_key"),u32(linkVersion),digest(network),addr(vault),addr(creator),termsValue(t)]).toXdr();
 
 // The vault checks this signature against the drop's link key, so it only works for one address.
 const claimMessage=(vault:string,id:bigint,who:string)=>
@@ -72,20 +74,61 @@ export function claimArgs(vault:string,id:bigint,who:string,proof?:Keypair|Uint8
   return [u64(id),addr(who),empty,signature?bytes(signature):empty];
 }
 
-export function transaction(source:Account,target:string,method:string,args:xdr.ScVal[],seconds=120) {
+// `until` is when the transaction expires, in seconds. Two minutes from now if left out.
+export function transaction(source:Account,target:string,method:string,args:xdr.ScVal[],until?:number) {
   return new TransactionBuilder(source,{fee:BASE_FEE,networkPassphrase:network})
-    .addOperation(new Contract(target).call(method,...args)).setTimeout(seconds).build();
+    .addOperation(new Contract(target).call(method,...args)).setTimebounds(0,until??Math.floor(Date.now()/1000)+120).build();
 }
 
-// The public RPC server turns simulations away when it is busy. They change nothing, so asking again is safe.
-async function patient<T>(ask:()=>Promise<T>):Promise<T>{
+// Stellar's RPC server says it is busy with an HTTP status, or with this JSON-RPC code inside a normal reply.
+const busyCode=-32004,busyStatus=[429,502,503,504],longest=10000;
+type Refused={code?:unknown;response?:{status?:number;headers?:{get?(name:string):string|null}&Record<string,unknown>}};
+function busy(e:unknown){
+  const {code,response}=(e??{}) as Refused;
+  return code===busyCode||busyStatus.includes(response?.status??0);
+}
+// Retry-After is a number of seconds or a date.
+export function retryAfter(e:unknown,now=Date.now()):number|undefined{
+  const headers=(e as Refused)?.response?.headers,value=headers?.get?.("retry-after")??headers?.["retry-after"];
+  if(typeof value!=="string"||!value.trim())return;
+  const wait=/^\s*\d+\s*$/.test(value)?Number(value)*1000:Date.parse(value)-now;
+  return Number.isFinite(wait)?Math.min(Math.max(wait,0),longest):undefined;
+}
+// Only for requests that change nothing, so asking again is safe.
+export async function patient<T>(ask:()=>Promise<T>):Promise<T>{
   for(let wait=400;;wait*=2){
     try{return await ask();}
     catch(e){
-      if(!/queue full|retry later|too many requests/i.test((e as Error)?.message??""))throw e;
-      if(wait>3200)throw Error("Stellar is busy right now. Try again in a moment.");
-      await new Promise(resolve=>setTimeout(resolve,wait*(1+Math.random())));
+      if(!busy(e))throw e;
+      if(wait>3200)throw notice("Stellar is busy right now. Try again in a moment.",{code:"busy"});
+      const pause=Math.max(retryAfter(e)??0,wait*(1+Math.random()));
+      await new Promise(resolve=>setTimeout(resolve,pause));
     }
+  }
+}
+export const latest=()=>patient(()=>server.getLatestLedger());
+// The SDK's own account reader reports every failure as a missing account, even a busy server.
+async function accountOf(address:string){
+  const key=xdr.LedgerKey.account(new xdr.LedgerKeyAccount({accountId:Keypair.fromPublicKey(address).xdrPublicKey()}));
+  const {entries:[entry]}=await patient(()=>server.getLedgerEntries(key));
+  if(entry?.val.type!=="account")throw notice("This wallet has no XLM on Stellar Testnet yet, so it can’t send anything. Get free test XLM, then try again.",{code:"unfunded"});
+  return new Account(address,String(entry.val.value.seqNum));
+}
+// One search covers 10,000 ledgers. Starting exactly that far back stops just before the newest one.
+export const since=(sequence:number)=>Math.max(1,sequence-9990);
+// Every claim an account made in the last hours, newest first. Stellar lists them oldest first, in pages.
+export async function claimsOf(vault:string,account:string):Promise<Activity[]>{
+  const filters=[{type:"contract" as const,contractIds:[vault],topics:[[symbol("DropClaimed").toXdr("base64"),"*",addr(account).toXdr("base64")]]}];
+  const startLedger=since((await latest()).sequence),limit=1000,found:Activity[]=[];
+  for(let cursor:string|undefined;;){
+    const from=cursor;
+    const page=await patient(()=>server.getEvents(from?{cursor:from,limit,filters}:{startLedger,limit,filters}));
+    for(const event of page.events){
+      const {paid,asset}=scValToNative(event.value);
+      found.push({hash:event.txHash,id:scValToNative(event.topic[1]) as bigint,paid,asset});
+    }
+    if(page.events.length<limit||page.cursor===from)return found.reverse();
+    cursor=page.cursor;
   }
 }
 export async function simulate(target:string,method:string,args:xdr.ScVal[]) {
@@ -93,7 +136,7 @@ export async function simulate(target:string,method:string,args:xdr.ScVal[]) {
   const tx=transaction(new Account(Keypair.random().publicKey(),"0"),target,method,args);
   const sim=await patient(()=>server.simulateTransaction(tx));
   if(rpc.Api.isSimulationError(sim))throw explain(method,sim.error);
-  if(!sim.result||rpc.Api.isSimulationRestore(sim))throw Error("This drop is archived on Stellar and must be restored first.");
+  if(!sim.result||rpc.Api.isSimulationRestore(sim))throw notice("This drop is archived on Stellar and must be restored first.");
   const {body}=new Contract(target).call(method,...args);
   if(body.type!=="invokeHostFunction")throw Error("Invalid operation");
   return {result:sim.result,func:body.value.hostFunction};
@@ -102,7 +145,7 @@ export async function read(target:string,method:string,...args:xdr.ScVal[]):Prom
   return scValToNative((await simulate(target,method,args)).result.retval);
 }
 // `hash` lets the page link to the transaction.
-const outcome=(text:string,hash:string)=>Object.assign(Error(text),{hash});
+const outcome=(text:string,hash:string)=>notice(text,{hash});
 export async function confirmed(h:string){
   if(!/^[a-f0-9]{64}$/i.test(h))throw Error("Missing transaction hash");
   for(let n=0;n<45;n++){
@@ -117,12 +160,12 @@ export async function confirmed(h:string){
 export async function submit(tx:Parameters<typeof server.sendTransaction>[0]){
   // Without a reply the transaction may still have arrived, so its hash decides.
   const result=await server.sendTransaction(tx).catch(()=>undefined);
-  if(result&&!["PENDING","DUPLICATE"].includes(result.status))throw Error("Stellar did not accept this transaction, so nothing was sent. Try again in a moment.");
+  if(result&&!["PENDING","DUPLICATE"].includes(result.status))throw notice("Stellar did not accept this transaction, so nothing was sent. Try again in a moment.");
   return confirmed(Buffer.from(tx.hash()).toString("hex"));
 }
-export async function prepared(creator:string,target:string,method:string,args:xdr.ScVal[],seconds?:number){
+export async function prepared(creator:string,target:string,method:string,args:xdr.ScVal[],until?:number){
   try{
-    const tx=transaction(await server.getAccount(creator),target,method,args,seconds);
+    const tx=transaction(await accountOf(creator),target,method,args,until);
     return await patient(()=>server.prepareTransaction(tx));
   }
   catch(e){throw explain(method,e);}

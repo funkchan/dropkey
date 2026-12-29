@@ -4,16 +4,18 @@ import { startAuthentication, startRegistration } from "@simplewebauthn/browser"
 import { SmartAccountKit, IndexedDBStorage } from "smart-account-kit";
 import QRCode from "qrcode";
 import { Buffer } from "buffer";
-import type { Chain, Config, Draft, DropState, Payment, Progress } from "../apps/web/lib/api.ts";
+import type { Account, Chain, Config, Draft, DropState, Payment, Progress } from "../apps/web/lib/api.ts";
+import {isNotice,notice} from "../apps/web/lib/failure.ts";
+import {newChallenge} from "../apps/web/lib/relay-limit.ts";
 import {connected,keepWallet,remember} from "../apps/web/lib/memory.ts";
 import {perApproval} from "../apps/web/payouts.ts";
 import {appOrigin} from "../apps/web/lib/origin.ts";
 import {openAccount,resume,unfinished} from "./account.ts";
-import {linkKey,linkMessage,messageSecret} from "./keys.ts";
+import {linkKey,linkMessage,messageSecret,passkeyInput} from "./keys.ts";
 import {boundFragment,openFragment,openLink} from "./links.ts";
 import {operable,theme,walletIcon} from "./wallets.ts";
-import { Keypair, TransactionBuilder, addr, batchArgs, claimArgs, confirmed, createArgs, draftTerms, empty,
-  hash, i128, network, prepared, read, server, simulate, submit, u32, u64, url, xdr, scValToNative } from "./chain.ts";
+import { Keypair, TransactionBuilder, addr, batchArgs, claimArgs, claimsOf, confirmed, createArgs, draftTerms, empty,
+  i128, latest, network, patient, prepared, read, server, simulate, since, submit, u32, u64, url, xdr } from "./chain.ts";
 
 let initialized=false;
 // The picker draws its rows before it listens for a choice, and looks for installed wallets in between. A quick
@@ -29,15 +31,14 @@ function prepare(){
   if(id)wallets.setWallet(id);
   initialized=true;
 }
-// One search covers 10,000 ledgers. Starting exactly that far back stops just before the newest one.
-const since=(latest:number)=>Math.max(1,latest-9990);
-// Wallets describe a refusal in their own words. SEP-43 wallets also use code -4.
+// Wallets describe a refusal in their own words, which are never shown. SEP-43 wallets also use code -4.
 async function approval<T>(request:Promise<T>):Promise<T>{
   try{return await request;}
   catch(e){
     const {code,message}=(e??{}) as {code?:number;message?:string};
-    if(code!==-4&&!/reject|declin|cancel|denied|closed/i.test(message??""))throw e;
-    throw Object.assign(Error("You cancelled the wallet request. Nothing was sent."),{code:"cancelled"});
+    throw code===-4||/reject|declin|cancel|denied|closed/i.test(message??"")?
+      notice("You cancelled the wallet request. Nothing was sent.",{code:"cancelled"}):
+      notice("Your wallet couldn’t do this, so nothing was sent. Check that it is unlocked and set to Testnet, then try again.",{code:"wallet"});
   }
 }
 // The smart account checks one context rule per authorized call. Rule 0 is its default passkey rule.
@@ -47,22 +48,20 @@ const calls=(node:xdr.SorobanAuthorizedInvocation):number=>node.subInvocations.r
 export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):Chain {
   const {vault,batch,tokens,wasm,verifier}=config;
   let kit:SmartAccountKit|undefined;
-  // Signing in already asks for the passkey, so the link secret comes from that same prompt.
-  let signingIn=false,derived:Uint8Array|undefined;
   const origin=appOrigin(config.appUrl,location.href);
-  const relay=origin+"/api/channels";
+  const relay=origin+"/api/channels",walletRelay=origin+"/api/claims";
   const storage=new IndexedDBStorage();
   // A new account emits events when it is created, which gives its creation transaction.
   async function birth(contract:string){
-    const {sequence}=await server.getLatestLedger();
-    const {events}=await server.getEvents({startLedger:since(sequence),limit:1,filters:[{type:"contract",contractIds:[contract]}]});
+    const startLedger=since((await latest()).sequence);
+    const {events}=await patient(()=>server.getEvents({startLedger,limit:1,filters:[{type:"contract",contractIds:[contract]}]}));
     return events[0]&&{hash:events[0].txHash,ledger:events[0].ledger};
   }
   const ask=async<T>(prompt:Promise<T>)=>{const answer=await prompt;report("stellar");return answer;};
   // The secrets link keys are made from, by account. They last as long as the page and are never stored.
   const secrets=new Map<string,Uint8Array>();
   // A passkey can produce the same secret each time through the browser's PRF extension.
-  const prf={prf:{eval:{first:hash(Buffer.from("dropkey-links-v1:"+vault))}}} as AuthenticationExtensionsClientInputs;
+  const prf={prf:{eval:{first:passkeyInput(vault)}}} as AuthenticationExtensionsClientInputs;
   type Assertion=Parameters<typeof startAuthentication>[0];
   async function assertion(options:Assertion,derive:boolean){
     report("passkey");
@@ -72,11 +71,35 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
     delete results.prf;
     return {answer,secret:first&&new Uint8Array(first)};
   }
+  const post=(url:string,body:object,signal?:AbortSignal)=>
+    fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body),signal}).catch(()=>undefined);
+  // One passkey prompt proves the passkey to Dropkey's server, to the passkey library, and gives the link
+  // secret. The server only has to answer when this browser has not opened the account before.
+  async function signIn(kit:SmartAccountKit){
+    const reply=await post(origin+"/api/lookup/challenge",{},AbortSignal.timeout(5000));
+    // Without the server's challenge, accounts this browser already knows still open.
+    const challenge:string=reply?.ok?(await reply.json()).challenge:newChallenge();
+    const {answer:response,secret}=await assertion({optionsJSON:{challenge,rpId:new URL(origin).hostname,userVerification:"required",timeout:60000}},true);
+    const library=kit as unknown as {indexer:unknown;connectWithCredentials(credential:string,contract:undefined,proof:object):Promise<{contractId:string}>};
+    library.indexer={async lookupWalletCandidates(){
+      const found=await post(origin+"/api/lookup/account",{challenge,response});
+      if(!found?.ok&&found?.status!==404)throw notice(found?.status===429?"Too many people are signing in right now. Try again in a minute.":
+        "Dropkey couldn’t look up your account just now. Try again in a minute.");
+      const account:Account|undefined=found.ok?await found.json():undefined;
+      // How an account was created never changes, so the answer is current at every ledger.
+      return {schema:2,complete:true,indexedThroughLedger:Number.MAX_SAFE_INTEGER,candidates:account?[{contractId:account.contract,
+        birthWasmHash:wasm,currentWasmHash:wasm,creationTransactionHash:account.hash,creationLedger:account.ledger,derivedAddress:true,collision:false}]:[]};
+    }};
+    try{
+      const {contractId}=await library.connectWithCredentials(response.id,undefined,{response,challenge});
+      if(secret)secrets.set(contractId,secret);
+      return contractId;
+    }finally{library.indexer=null;}
+  }
   async function passkeySecret(){
     const able=await (PublicKeyCredential as unknown as {getClientCapabilities?():Promise<Record<string,boolean>>}).getClientCapabilities?.();
     if(!kit?.credentialId||!able?.["extension:prf"])return;
-    const challenge=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
-    return (await assertion({optionsJSON:{challenge,rpId:new URL(origin).hostname,userVerification:"required",
+    return (await assertion({optionsJSON:{challenge:newChallenge(),rpId:new URL(origin).hostname,userVerification:"required",
       allowCredentials:[{id:kit.credentialId,type:"public-key"}]}},true)).secret;
   }
   async function walletSecret(owner:string){
@@ -96,48 +119,41 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
   const newKey=async(secret:Uint8Array|undefined,owner:string,draft:Draft)=>
     secret?linkKey(secret,vault,owner,draftTerms(draft)):Keypair.random();
   const claimUrl=(id:bigint,fragment:string)=>origin+"/claim/"+id+"#"+fragment;
-  async function signature(owner:string,target:string,method:string,args:xdr.ScVal[],seconds?:number){
-    const tx=await prepared(owner,target,method,args,seconds);
-    report("wallet");prepare();
+  async function signature(owner:string,target:string,method:string,args:xdr.ScVal[],until?:number){
+    const tx=await prepared(owner,target,method,args,until);
+    report(until?"quick":"wallet");prepare();
     const {signedTxXdr}=await approval(wallets.signTransaction(tx.toXdr(),{networkPassphrase:network,address:owner}));
     report("stellar");
     const signed=TransactionBuilder.fromXdr(signedTxXdr,network);
-    if(!signed.hash().every((byte:number,i:number)=>byte===tx.hash()[i]))throw Error("Your wallet changed the transaction, so nothing was sent. Try again, or use another wallet.");
+    if(!signed.hash().every((byte:number,i:number)=>byte===tx.hash()[i]))throw notice("Your wallet changed the transaction, so nothing was sent. Try again, or use another wallet.");
     return signed;
   }
   const signed=async(owner:string,method:string,args:xdr.ScVal[],target=vault)=>submit(await signature(owner,target,method,args));
-  async function claims(account:string){
-    const latest=await server.getLatestLedger();
-    const page=await server.getEvents({startLedger:since(latest.sequence),limit:20,
-      filters:[{type:"contract",contractIds:[vault],topics:[[xdr.ScVal.scvSymbol("DropClaimed").toXdr("base64"),"*",addr(account).toXdr("base64")]]}]});
-    return [...page.events].reverse().map((event:{txHash:string;topic:readonly xdr.ScVal[];value:xdr.ScVal})=>{
-      const {paid,asset}=scValToNative(event.value);
-      return {hash:event.txHash,id:scValToNative(event.topic[1]) as bigint,paid,asset};
-    });
-  }
+  const claims=(account:string)=>claimsOf(vault,account);
   // `landed` finds the transaction when it succeeded but the sponsor's reply was lost.
   async function sponsored(target:string,method:string,args:xdr.ScVal[],landed?:()=>Promise<string|undefined>){
-    if(!kit)throw Error("Connect a passkey first.");
+    if(!kit)throw notice("Connect a passkey first.");
     const {func,result}=await simulate(target,method,args);
-    if(result.auth.length!==1)throw Error("Unexpected authorization count");
+    if(result.auth.length!==1)throw notice("Stellar asked for an approval Dropkey doesn’t know, so nothing was sent.");
     const auth=await kit.signAuthEntry(result.auth[0].toXdr("base64"),{
-      contextRuleIds:Array(calls(result.auth[0].rootInvocation)).fill(0), expiration:(await server.getLatestLedger()).sequence+100
+      contextRuleIds:Array(calls(result.auth[0].rootInvocation)).fill(0), expiration:(await latest()).sequence+100
     });
     return relayed({func:func.toXdr("base64"),auth:[auth]},landed);
   }
-  async function relayed(body:object,landed?:()=>Promise<string|undefined>){
-    const res=await fetch(relay,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}).catch(()=>undefined);
+  async function relayed(body:object,landed?:()=>Promise<string|undefined>,url=relay){
+    const res=await post(url,body);
     if(res?.ok)return confirmed((await res.json()).hash);
     const found=res?.status===429?undefined:await landed?.();
     if(found)return confirmed(found);
-    throw Object.assign(Error(res?.status===429?"Many people are claiming right now, so the fee sponsor is busy. Nothing was sent. Try again in a minute.":
+    throw notice(res?.status===410?"That took longer than a minute, so nothing was sent. Claim again and approve it right away.":
+      res?.status===429?"Many people are claiming right now, so the fee sponsor is busy. Nothing was sent. Try again in a minute.":
       // A lost reply can hide a success. A claim is checked above and works once, but other calls could pay twice.
       landed?"The fee sponsor didn’t accept this, so nothing was sent. Try again in a minute.":
-      "The fee sponsor didn’t confirm this. Refresh to see if it went through before you try again."),{code:"sponsor"});
+      "The fee sponsor didn’t confirm this. Refresh to see if it went through before you try again.",{code:"sponsor"});
   }
   async function get(id:bigint){
     const d=await read(vault,"get",u64(id)) as Omit<DropState,"id">|undefined;
-    if(!d)throw Object.assign(Error("This link doesn't point to a drop."),{code:"missing"});
+    if(!d)throw notice("This link doesn’t point to a drop.",{code:"missing"});
     return {...d,id};
   }
   return {
@@ -149,48 +165,40 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
       return address;
     },
     async passkey(mode){
-      if(!wasm||!verifier)throw Error("Passkey contracts are not configured.");
-      if(location.origin!==origin)throw Error("Passkeys only work on "+origin+". Open Dropkey there.");
+      if(!wasm||!verifier)throw notice("Passkey contracts are not configured.");
+      if(location.origin!==origin)throw notice("Passkeys only work on "+origin+". Open Dropkey there.");
       kit??=new SmartAccountKit({rpcUrl:url,rpId:new URL(origin).hostname,allowedOrigins:[origin],networkPassphrase:network,accountWasmHash:wasm,
         webauthnVerifierAddress:verifier,storage,relayerUrl:relay,
         webAuthn:{
           // Many passkeys only produce link secrets later if they were created with the extension.
           startRegistration:options=>{report("passkey");return ask(startRegistration({...options,
             optionsJSON:{...options.optionsJSON,extensions:{...options.optionsJSON.extensions,prf:{}} as AuthenticationExtensionsClientInputs}}));},
-          startAuthentication:async options=>{
-            const {answer,secret}=await assertion(options,signingIn);
-            if(signingIn)derived=secret;
-            return answer;
-          }
+          startAuthentication:async options=>(await assertion(options,false)).answer
         },
-        // Finds accounts made on another device. This is Dropkey's own lookup, at /api/lookup.
-        indexerUrl:origin});
-      let session;
-      derived=undefined;signingIn=true;
-      try{session=await kit.connectWallet(mode==="connect"?{prompt:true}:mode==="switch"?{fresh:true}:{});}
-      catch(e){
-        const absent=/not found on-chain/.test(String(e));
-        // The chosen passkey belongs to an account whose setup never finished.
-        const pending=absent&&await unfinished(kit);
-        if(pending)return resume(kit,storage,pending,birth);
-        if(absent)throw Error("This passkey has no Dropkey account yet. Claim a drop to create one, or choose another passkey.");
-        const {name}=e as Error;
-        if(name==="IndexerError")throw Error("Dropkey couldn’t look up your account just now. Try again in a minute.");
-        if(name==="WalletProvenanceError")throw Error("This account can’t be opened on a new device. Open Dropkey on the device you first claimed with.");
-        throw e;
-      }finally{signingIn=false;}
-      if(session){
-        if(derived)secrets.set(session.contractId,derived);
-        return session.contractId;
+        // The passkey library's own lookup service is not used. See signIn.
+        indexerUrl:false});
+      const session=mode==="switch"?null:await kit.connectWallet();
+      if(session)return session.contractId;
+      if(mode==="connect"||mode==="switch"){
+        try{return await signIn(kit);}
+        catch(e){
+          if(isNotice(e))throw e;
+          const absent=/not found on-chain/.test(String(e));
+          // The chosen passkey belongs to an account whose setup never finished.
+          const pending=absent&&await unfinished(kit);
+          if(pending)return resume(kit,storage,pending,birth);
+          if(absent)throw notice("This passkey has no Dropkey account yet. Claim a drop to create one, or choose another passkey.");
+          throw e;
+        }
       }
-      if(mode!=="new")throw Error("No account is open on this device. Sign in with your passkey.");
+      if(mode!=="new")throw notice("No account is open on this device. Sign in with your passkey.");
       return openAccount(kit,storage,birth);
     },
     async fund(draft,creator){
       const secret=await secretOf(creator),key=await newKey(secret,creator,draft);
       const args=createArgs(creator,draft,key);
       const receipt=creator.startsWith("C")?await sponsored(vault,"create",args):await signed(creator,"create",args);
-      if(typeof receipt.value!=="bigint")throw Error("The drop was funded, but Stellar’s reply was incomplete. Open your dashboard to get its link.");
+      if(typeof receipt.value!=="bigint")throw notice("The drop was funded, but Stellar’s reply was incomplete. Open your dashboard to get its link.");
       remember(vault,receipt.value,{note:draft.note});
       const link=claimUrl(receipt.value,openFragment(key,draft.note));
       return {url:link,hash:receipt.hash,qr:await this.qr(link),recoverable:!!secret};
@@ -214,10 +222,10 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
         const {value,hash}=await (group.length===1?signed(creator,"create",createArgs(creator,first.draft,first.key)):
           signed(creator,"create",batchArgs(creator,vault,group.map(d=>[d.draft,d.key])),batch)).catch(e=>{
           if(e.code!=="cancelled"||!funded)throw e;
-          throw Error("You cancelled this wallet request. The "+(funded===1?"payment":funded+" payments")+" funded before it "+(funded===1?"is":"are")+" not affected.");
+          throw notice("You cancelled this wallet request. The "+(funded===1?"payment":funded+" payments")+" funded before it "+(funded===1?"is":"are")+" not affected.");
         });
         const ids=(Array.isArray(value)?value:[value]) as bigint[];
-        if(ids.length!==group.length||ids.some(id=>typeof id!=="bigint"))throw Error("The payments were funded, but Stellar’s reply was incomplete. Open your dashboard to get their links.");
+        if(ids.length!==group.length||ids.some(id=>typeof id!=="bigint"))throw notice("The payments were funded, but Stellar’s reply was incomplete. Open your dashboard to get their links.");
         const payments=group.flatMap(({draft:{amount,note},to,key},i)=>{
           funded+=to.length;
           remember(vault,ids[i],{note,to});
@@ -228,11 +236,11 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
     },
     async links(owner,drops){
       const secret=await secretOf(owner);
-      if(!secret)throw Error("This "+(owner.startsWith("C")?"browser":"wallet")+" can’t make links again. The links you saved still work.");
+      if(!secret)throw notice("This "+(owner.startsWith("C")?"browser":"wallet")+" can’t make links again. The links you saved still work.");
       return (await Promise.all(drops.map(async({drop:{id,terms},note,to})=>{
         const key=await linkKey(secret,vault,owner,terms);
         if(!terms.link_key||!key.rawPublicKey().every((b:number,i:number)=>b===terms.link_key![i]))
-          throw Error("This drop’s link was made in a way that can’t be repeated, so it can’t be shown again. The link you saved still works.");
+          throw notice("This drop’s link was made in a way that can’t be repeated, so it can’t be shown again. The link you saved still works.");
         return to?to.map(to=>({to,amount:terms.per_slot,id,url:claimUrl(id,boundFragment(vault,id,to,key,note))})):
           [{to:"",amount:terms.per_slot,id,url:claimUrl(id,openFragment(key,note))}];
       }))).flat();
@@ -253,14 +261,14 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
     },
     openLink:(d,fragment)=>openLink(vault,d,fragment),
     async claim(d,link,account,selfPaid){
-      if(link.bound&&link.bound.to!==account)throw Error("This payment is reserved for "+link.bound.to+". You are signed in as "+account+".");
+      if(link.bound&&link.bound.to!==account)throw notice("This payment is reserved for "+link.bound.to+". You are signed in as "+account+".");
       const args=claimArgs(vault,d.id,account,link.bound?.signature??(link.seed?Keypair.fromSecret(link.seed):undefined));
       const landed=async()=>(await claims(account)).find(c=>c.id===d.id)?.hash;
       if(account.startsWith("C"))return (await sponsored(vault,"claim",args,landed)).hash;
       if(selfPaid)return (await signed(account,"claim",args)).hash;
-      // Channels refuses claims that expire more than a minute from now, and approving one can take longer
-      // than that. No expiry is safe here: the claim only pays its signer, and works once.
-      return (await relayed({xdr:(await signature(account,vault,"claim",args,0)).toXdr()},landed)).hash;
+      // The relay takes only claims that expire within a minute. Stellar's clock is used, as this one may be wrong.
+      const until=Number((await latest()).closeTime)+58;
+      return (await relayed({xdr:(await signature(account,vault,"claim",args,until)).toXdr()},landed,walletRelay)).hash;
     },
     async balances(account){
       return Promise.all(Object.entries(tokens).map(async([name,asset]):Promise<[string,bigint]>=>{
@@ -269,9 +277,9 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
         return [name,amount];
       }));
     },
-    activity:claims,
+    activity:async account=>(await claims(account)).slice(0,20),
     async send(account,asset,to,amount){
-      try{addr(to);}catch{throw Error("That is not a valid Stellar address.");}
+      try{addr(to);}catch{throw notice("That is not a valid Stellar address.");}
       return (await sponsored(asset,"transfer",[addr(account),addr(to),i128(amount)])).hash;
     }
   };

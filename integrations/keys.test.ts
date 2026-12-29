@@ -1,10 +1,12 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {Buffer} from "node:buffer";
-import {scValToNative} from "@stellar/stellar-sdk";
+import {hkdfSync} from "node:crypto";
+import {scValToNative,xdr} from "@stellar/stellar-sdk";
 import type {Draft} from "../apps/web/lib/api.ts";
-import {Keypair,batchArgs,createArgs,draftTerms,hash,type Terms} from "./chain.ts";
-import {linkKey,linkMessage,messageSecret} from "./keys.ts";
+import {Keypair,batchArgs,createArgs,draftTerms,hash,keyMessage,linkVersion,network,type Terms} from "./chain.ts";
+import {linkKey,linkMessage,messageSecret,passkeyInput} from "./keys.ts";
+import {openFragment} from "./links.ts";
 
 const vault="CB6PJ34IN72YDGLVFJQ2ZRUCYSDTJKNLC7B7ZAN54KUVYFMYPZGH2RIS";
 const asset="CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
@@ -26,6 +28,7 @@ test("a signature by someone else, over other text or in another format is not u
 test("the message names the site and says it moves no money",()=>{
   assert.match(message,/Only sign this on https:\/\/dropkey\.test\./);
   assert.match(message,/moves no money/);
+  for(const line of ["Purpose: claim links","Version: 2","Vault: "+vault,"Network: "+network])assert(message.split("\n").includes(line),line);
 });
 test("a key can be made again from what the vault stores, without the note",async()=>{
   const secret=new Uint8Array(sign());
@@ -35,6 +38,19 @@ test("a key can be made again from what the vault stores, without the note",asyn
   const again=await linkKey(secret,vault,creator,stored);
   assert.equal(again.secret(),key.secret());
   assert.deepEqual(new Uint8Array(stored.link_key),new Uint8Array(key.rawPublicKey()));
+});
+test("the key is HKDF-SHA256 of the signature, and the link never holds the signature",async()=>{
+  const signature=sign(),key=await linkKey(new Uint8Array(signature),vault,creator,draftTerms(draft));
+  const info=keyMessage(vault,creator,draftTerms(draft));
+  assert.equal(key.secret(),Keypair.fromRawEd25519Seed(Buffer.from(hkdfSync("sha256",signature,hash(Buffer.from("dropkey-link-key")),info,32))).secret());
+  const [tag,version]=scValToNative(xdr.ScVal.fromXdr(info)) as [string,number];
+  assert.deepEqual([tag,version],["dropkey_key",linkVersion]);
+  const fragment=openFragment(key,"Lunch");
+  for(const text of [signature.toString("base64"),signature.toString("base64url"),signature.toString("hex")])assert(!fragment.includes(text));
+});
+test("a passkey's input depends on the vault",()=>{
+  assert.equal(passkeyInput(vault).length,32);
+  assert.notDeepEqual(passkeyInput(vault),passkeyInput(asset));
 });
 test("every term, the sender, the vault and the secret change the key",async()=>{
   const secret=new Uint8Array(sign()),keys=new Set<string>();

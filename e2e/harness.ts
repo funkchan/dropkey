@@ -33,7 +33,8 @@ export function record(context:BrowserContext){
 }
 
 // `asked` lists what the wallet was asked to approve. `mute` stands for wallets that cannot sign messages.
-export type Wallet={key:Keypair;reject?:boolean;mute?:boolean;asked?:string[]};
+// `broken` is an error text the wallet reports instead of signing.
+export type Wallet={key:Keypair;reject?:boolean;broken?:string;mute?:boolean;asked?:string[]};
 // Every page reports console errors, uncaught exceptions and failed same-origin requests.
 export async function open(browser:Browser,options:{wallet?:Wallet}={}){
   const context=await browser.newContext({viewport:{width:1440,height:900},permissions:process.env.BROWSER?[]:["clipboard-read","clipboard-write"]});
@@ -49,7 +50,8 @@ export async function open(browser:Browser,options:{wallet?:Wallet}={}){
 // The throwaway testnet key stays in this Node process and signs real transactions.
 async function installWallet(context:BrowserContext,wallet:Wallet){
   await context.exposeFunction("e2eSign",(xdr:string)=>{
-    if(wallet.reject)return null;
+    if(wallet.broken)return {code:-1,message:wallet.broken};
+    if(wallet.reject)return {code:-4,message:"The user rejected this request."};
     wallet.asked?.push("transaction");
     const tx=TransactionBuilder.fromXdr(xdr,network);
     tx.sign(wallet.key);
@@ -68,9 +70,8 @@ async function installWallet(context:BrowserContext,wallet:Wallet){
       const reply:Record<string,unknown>={isConnected:true,isAllowed:true,publicKey:address,
         networkDetails:{network:"TESTNET",networkName:"Test Net",networkUrl:"https://horizon-testnet.stellar.org",networkPassphrase:passphrase}};
       if(request.type==="SUBMIT_TRANSACTION"){
-        const signed=await (window as unknown as {e2eSign(x:string):Promise<string|null>}).e2eSign(request.transactionXdr);
-        if(signed)Object.assign(reply,{signedTransaction:signed,signerAddress:address});
-        else reply.apiError={code:-4,message:"The user rejected this request."};
+        const signed=await (window as unknown as {e2eSign(x:string):Promise<string|object>}).e2eSign(request.transactionXdr);
+        Object.assign(reply,typeof signed==="string"?{signedTransaction:signed,signerAddress:address}:{apiError:signed});
       }
       if(request.type==="SUBMIT_BLOB"){
         const signed=await (window as unknown as {e2eSignMessage(x:string):Promise<string|object>}).e2eSignMessage(request.blob);

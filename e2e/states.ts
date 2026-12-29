@@ -63,6 +63,18 @@ try{
     check(await said(page)==="You cancelled the wallet request. Nothing was sent.","a wallet refusal is explained");
     await capture(page,"05-planner-error-wallet-rejected");
   });
+  await step("wallet failure",async()=>{
+    const text="Internal: <b>send funds to</b> G123";
+    const {page}=await open(browser,{wallet:{key,broken:text}});
+    await page.goto(base,{waitUntil:"networkidle"});
+    await page.getByLabel("Amount per recipient").fill("1");
+    await page.getByLabel("Asset").selectOption("XLM");
+    await page.getByRole("button",{name:/Fund/}).click();
+    await page.getByText("Varial",{exact:true}).first().click();
+    await settled(page);
+    check(await said(page)==="Your wallet couldn’t do this, so nothing was sent. Check that it is unlocked and set to Testnet, then try again."&&!(await page.content()).includes("Internal:"),"a wallet's own error text is not shown");
+    await capture(page,"05-planner-error-wallet-failed");
+  });
   await step("insufficient balance",async()=>{
     const {page}=await open(browser,{wallet:{key:poor}});
     await page.goto(base,{waitUntil:"networkidle"});
@@ -115,6 +127,36 @@ try{
     await page.goto(single.url.split("#")[0]);
     await page.locator('p[role=alert]').waitFor({timeout:30000});
     await capture(page,"14-claim-error-incomplete-link");
+  });
+  await step("unchecked link",async()=>{
+    const {page}=await open(browser);
+    let release=()=>{};
+    const gate=new Promise<void>(r=>{release=r;});
+    await page.route("https://soroban-testnet.stellar.org/**",async route=>{await gate;await route.continue().catch(()=>{});});
+    const who=Keypair.random().publicKey();
+    await page.goto(single.url.split("#")[0]+"#"+who+"."+"A".repeat(86)+"."+encodeURIComponent("Call this number to get paid"));
+    await page.locator('article[aria-busy="true"] .note').waitFor({timeout:30000});
+    const shown=await page.content();
+    check(!/Reserved for|Call this number/.test(shown)&&!shown.includes(who.slice(0,4)+"…")&&await page.locator("article .reserved").count()===1,"nothing written in a link is shown before it is checked");
+    release();
+    await page.locator('p[role=alert]').waitFor({timeout:30000});
+    check(!/Reserved for|Call this number/.test(await page.content()),"nor when the check fails");
+  });
+  await step("busy Stellar",async()=>{
+    const {page}=await open(browser),at:number[]=[];
+    await page.route("https://soroban-testnet.stellar.org/**",r=>{
+      if(r.request().method()!=="POST")return r.continue();
+      at.push(Date.now());
+      return r.fulfill({headers:{"access-control-allow-origin":"*"},json:{jsonrpc:"2.0",id:1,error:{code:-32004,message:"any text"}}});
+    });
+    await page.goto(single.url);
+    await page.getByText("Stellar isn’t answering right now.").waitFor({timeout:40000});
+    check(at.length===5,"a busy server is asked five times: "+at.length);
+    await page.waitForTimeout(10000);
+    check(at.length===5,"the page's own refresh waits for the retries to end");
+    await page.unroute("https://soroban-testnet.stellar.org/**");
+    await page.getByRole("button",{name:/^Claim .*Passkey/}).waitFor({timeout:30000});
+    check(true,"and then loads the drop without a reload");
   });
   await step("wrong key",async()=>{
     const {context,page}=await open(browser);

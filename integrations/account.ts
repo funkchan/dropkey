@@ -1,4 +1,5 @@
 import type {SmartAccountKit,StorageAdapter,StoredCredential} from "smart-account-kit";
+import {notice} from "../apps/web/lib/failure.ts";
 
 type Kit={
   connectWallet:SmartAccountKit["connectWallet"];
@@ -24,11 +25,11 @@ export async function resume(kit:Kit,storage:Pick<StorageAdapter,"update">,crede
     const {submitResult}=await kit.credentials.deploy(credential.credentialId,{autoSubmit:true}).catch(()=>({submitResult:undefined}));
     if(!submitResult?.success){
       await kit.credentials.sync(credential.credentialId);
-      throw Error(failed);
+      throw notice(failed);
     }
   }
   const connected=await kit.connectWallet({credentialId:credential.credentialId});
-  if(!connected)throw Error(failed);
+  if(!connected)throw notice(failed);
   return connected.contractId;
 }
 
@@ -43,6 +44,6 @@ export async function openAccount(kit:Kit,storage:Pick<StorageAdapter,"update">,
   }catch(e){problem=e;}
   // The sponsor can be slow, so try once more. A closed passkey prompt saves nothing and keeps its own message.
   const saved=await unfinished(kit);
-  if(!saved)throw problem??Error(failed);
+  if(!saved)throw problem??notice(failed);
   return resume(kit,storage,saved,birth);
 }

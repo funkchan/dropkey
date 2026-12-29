@@ -6,27 +6,18 @@ import {display} from "../money";
 import {config} from "./config";
 import {connected} from "./memory";
 import {short,timeLeft} from "./format";
+import {describe,notice,type Failure} from "./failure";
 
 let listener:(progress:Progress)=>void=()=>{};
 let current:Promise<Chain>|undefined;
 export function chain(){
-  if(!config.vault)throw Error("Testnet deployment missing. Configure apps/web/.env.local and rebuild.");
+  if(!config.vault)throw notice("Testnet deployment missing. Configure apps/web/.env.local and rebuild.");
   // A URL built at runtime keeps bundlers from trying to resolve this browser-only file.
   return current??=import(/* webpackIgnore: true */ new URL("/stellar.mjs",location.href).href)
     .then((module:{connect(config:Config,report:(progress:Progress)=>void):Chain})=>module.connect(config,progress=>listener(progress)));
 }
 
-export type Failure={message:string;code?:string;hash?:string};
-// Wallets reject with plain objects. Browsers describe a closed passkey prompt with a link to the spec.
-export function describe(e:unknown):Failure{
-  const {name,message,code,hash}=(e??{}) as {name?:string;message?:string;code?:unknown;hash?:string};
-  if(name==="NotAllowedError"||/timed out or was not allowed/.test(message??""))return {message:"No passkey was used. Try again whenever you are ready."};
-  if(/WebAuthn is not supported/.test(message??""))return {message:"This browser can’t use passkeys. Open this page in Safari or Chrome and try again."};
-  if(/failed to fetch|load failed|networkerror/i.test(message??""))return {message:"Dropkey couldn’t reach Stellar. Check your connection and try again."};
-  return {message:message||"Something went wrong. Reload the page and check before you try again.",hash,code:typeof code==="string"?code:undefined};
-}
-
-const waiting={passkey:"Confirm with Passkey…",links:"Sign in your wallet to make the link…",wallet:"Confirm in your wallet…",stellar:"Confirming on Stellar…",reading:"Reading Stellar…"};
+const waiting={passkey:"Confirm with Passkey…",links:"Sign in your wallet to make the link…",wallet:"Confirm in your wallet…",quick:"Confirm in your wallet within a minute…",stellar:"Confirming on Stellar…",reading:"Reading Stellar…"};
 export function useAction(){
   const [progress,setProgress]=useState<keyof typeof waiting>();
   const [error,setError]=useState<Failure>();
