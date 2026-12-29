@@ -1,7 +1,7 @@
-import type {Metadata} from "next";
 import {Header} from "../lib/ui";
+import {preview} from "../lib/metadata";
 
-export const metadata:Metadata={title:"Page not found"};
+export const metadata=preview("/","Page not found · Dropkey");
 export default function NotFound(){
   return <main className="mx-auto max-w-5xl px-5 py-7">
     <Header/>

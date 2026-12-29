@@ -12,7 +12,7 @@ for(const path of Object.keys(titles)){
   const scripts=html.match(/<script[^>]*>/g)??[];
   console.log(clean(path),a.status,scripts.length+" scripts");
   check(/script-src 'self' 'nonce-[^' ]+';/.test(policy)&&!/unsafe-eval|cloudflareinsights/.test(policy),path+" has a strict script policy");
-  check(policy.includes("connect-src https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org "+base+"/api/channels "+base+"/api/lookup/;"),path+" connects only to Stellar, the relay and the account lookup");
+  check(policy.includes("connect-src https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org "+base+"/api/channels "+base+"/api/claims "+base+"/api/lookup/;"),path+" connects only to Stellar, the relays and the account lookup");
   check(/style-src 'self' 'nonce-[^' ]+';/.test(policy)&&policy.includes("font-src 'self';")&&!/unsafe-inline|googleapis|gstatic/.test(policy)&&!/ style="/.test(html),path+" has a strict style policy and its own fonts");
   check(nonce&&!b.headers.get("content-security-policy")?.includes(nonce),path+" gets a new nonce each time");
   check(scripts.length&&scripts.every(tag=>tag.includes('nonce="'+nonce+'"')||/src="\/_next\//.test(tag)),path+" has only its own scripts");
@@ -21,7 +21,21 @@ for(const path of Object.keys(titles)){
   check(!/cloudflareinsights|cdn-cgi/.test(html),path+" has no Cloudflare analytics script");
   const title=html.match(/<title>([^<]*)/)?.[1];
   check(title===titles[path],path+" is titled "+title);
-  check(html.includes('property="og:image" content="https://dropkey.funkchan.net/brand/dropkey-social-1280x640.png"')&&html.includes('name="twitter:card" content="summary_large_image"'),path+" has a social preview");
+  check(header("x-content-type-options")==="nosniff",path+" sends nosniff");
+  const tag=(name:string)=>[...html.matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]*)"/g)].filter(m=>m[1]===name).map(m=>m[2]).join("|");
+  const site="https://dropkey.funkchan.net",card=site+"/brand/dropkey-social-1200x630.png";
+  const expected:Record<string,string>={"og:title":title??"","twitter:title":title??"","og:url":path==="/"||path==="/not-a-page"?site:site+path,
+    "og:image":card,"twitter:image":card,"og:image:width":"1200","og:image:height":"630","twitter:card":"summary_large_image"};
+  for(const [name,value] of Object.entries(expected))check(tag(name).replace(/\/$/,"")===value,path+" has "+name+": "+tag(name));
+  check(tag("og:description").length>40&&tag("og:description")===tag("description")&&tag("twitter:description")===tag("description"),path+" has a description");
+  check(tag("og:image:alt").startsWith("Dropkey.")&&tag("twitter:image:alt")===tag("og:image:alt"),path+" describes its image");
+  check(!/yield|quantum/i.test(html),path+" promises no yield or post-quantum vault");
+}
+
+for(const [path,width,height] of [["/brand/dropkey-social-1200x630.png",1200,630],["/brand/dropkey-social-1280x640.png",1280,640],["/wallets/xbull.png",0,0],["/wallets/other.png",0,0]] as const){
+  const reply=await fetch(base+path),bytes=Buffer.from(await reply.arrayBuffer());
+  check(reply.headers.get("x-content-type-options")==="nosniff"&&reply.headers.get("content-type")==="image/png",path+" is a PNG with nosniff");
+  if(width)check(bytes.readUInt32BE(16)===width&&bytes.readUInt32BE(20)===height,path+" is "+width+" by "+height);
 }
 
 const browser=await launch();
