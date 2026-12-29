@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import type {DropState} from "../apps/web/lib/api.ts";
-import {Keypair} from "./chain.ts";
+import {Keypair,newNonce,noteData} from "./chain.ts";
 import {boundFragment,openFragment,openLink} from "./links.ts";
 
 const vault="CB6PJ34IN72YDGLVFJQ2ZRUCYSDTJKNLC7B7ZAN54KUVYFMYPZGH2RIS";
@@ -29,4 +29,9 @@ test("an open link carries the key and hides an altered note",()=>{
   assert.equal(openLink(vault,drop(),openFragment(key,"Altered")).note,"");
   assert.throws(()=>openLink(vault,drop(),""),/incomplete/);
   assert.throws(()=>openLink(vault,drop(),Keypair.random().secret()),/does not match/);
+});
+test("a note in a drop with a nonce is checked too",()=>{
+  const d={...drop(),terms:{...drop().terms,metadata_hash:noteData(note,newNonce())}};
+  assert.equal(openLink(vault,d,openFragment(key,note)).note,note);
+  assert.equal(openLink(vault,d,openFragment(key,"Altered")).note,"");
 });

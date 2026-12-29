@@ -2,6 +2,7 @@ import { Account, Address, BASE_FEE, Contract, Keypair, Networks, StrKey, Transa
   hash, nativeToScVal as val, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
 import type { Activity, Draft, DropState } from "../apps/web/lib/api.ts";
+import {salted,saltMark} from "../apps/web/lib/drops.ts";
 import {isNotice,notice} from "../apps/web/lib/failure.ts";
 
 export { Address, Keypair, hash, Networks, TransactionBuilder, rpc, scValToNative, xdr };
@@ -17,7 +18,16 @@ export const expert=(h:string)=>"https://stellar.expert/explorer/testnet/tx/"+h;
 const bytes=(v:Uint8Array)=>xdr.ScVal.scvBytes(Buffer.from(v));
 const symbol=(s:string)=>xdr.ScVal.scvSymbol(s);
 const digest=(s:string)=>bytes(hash(Buffer.from(s,"utf8")));
-export const matches=(note:string,digest:Uint8Array)=>hash(Buffer.from(note,"utf8")).every((b:number,i:number)=>b===digest[i]);
+export const newNonce=()=>crypto.getRandomValues(new Uint8Array(12));
+// What the vault stores about a note. The nonce sits in the open, so the sender can read it back later.
+export function noteData(note:string,nonce?:Uint8Array):Uint8Array{
+  const text=Buffer.from(note,"utf8");
+  if(!nonce)return hash(text);
+  const start=Buffer.from([...saltMark,...nonce]);
+  return new Uint8Array(Buffer.concat([start,hash(note?Buffer.concat([start,text]):text).subarray(0,16)]));
+}
+export const matches=(note:string,stored:Uint8Array)=>
+  Buffer.from(noteData(note,salted(stored)?stored.subarray(4,16):undefined)).equals(Buffer.from(stored));
 
 // Contract codes come from the vault for claim and clawback, and from the asset contract for transfers.
 const reasons:Record<string,string>={
@@ -43,7 +53,7 @@ function explain(method:string,e:unknown){
 
 export type Terms=Pick<DropState["terms"],"asset"|"occasion"|"per_slot"|"slots"|"expires_ms"|"metadata_hash">;
 export const draftTerms=(d:Draft):Terms=>({asset:d.asset,occasion:d.occasion,per_slot:d.amount,slots:d.slots,
-  expires_ms:d.expires,metadata_hash:hash(Buffer.from(d.note,"utf8"))});
+  expires_ms:d.expires,metadata_hash:noteData(d.note,d.nonce)});
 function termsValue(t:Terms,linkKey?:Uint8Array) {
   const fields:Record<string,xdr.ScVal>={
     asset:addr(t.asset), blend:val(false), code_hash:empty, expires_ms:u64(t.expires_ms),
@@ -58,9 +68,9 @@ export const batchArgs=(creator:string,vault:string,drops:[Draft,Keypair][])=>
   [addr(creator),addr(vault),xdr.ScVal.scvVec(drops.map(([d,key])=>createArgs(creator,d,key)[1]))];
 // Everything on-chain that identifies a drop apart from its key. Link keys are derived from it. A higher
 // version gives every later link a new key.
-export const linkVersion=2;
-export const keyMessage=(vault:string,creator:string,t:Terms)=>
-  xdr.ScVal.scvVec([symbol("dropkey_key"),u32(linkVersion),digest(network),addr(vault),addr(creator),termsValue(t)]).toXdr();
+export const linkVersion=3;
+export const keyMessage=(vault:string,creator:string,t:Terms,version=linkVersion)=>
+  xdr.ScVal.scvVec([...(version===1?[symbol("dropkey_key_v1")]:[symbol("dropkey_key"),u32(version)]),digest(network),addr(vault),addr(creator),termsValue(t)]).toXdr();
 
 // The vault checks this signature against the drop's link key, so it only works for one address.
 const claimMessage=(vault:string,id:bigint,who:string)=>
@@ -130,6 +140,26 @@ export async function claimsOf(vault:string,account:string):Promise<Activity[]>{
     if(page.events.length<limit||page.cursor===from)return found.reverse();
     cursor=page.cursor;
   }
+}
+// The public link keys of every drop in the vault, 200 drops at a time. Stellar leaves archived drops out.
+export async function usedKeys(vault:string):Promise<Set<string>>{
+  const contract=Address.fromString(vault).toScAddress(),durability=xdr.ContractDataDurability.persistent,found=new Set<string>();
+  const entries=async(...keys:xdr.ScVal[])=>(await patient(()=>server.getLedgerEntries(...keys.map(key=>
+    xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({contract,durability,key})))))).entries.flatMap(({val:entry})=>
+    entry.type==="contractData"?[entry.value.val]:[]);
+  const [instance]=await entries(xdr.ScVal.scvLedgerKeyContractInstance());
+  if(instance?.type!=="scvContractInstance")throw notice("Dropkey couldn’t check the existing drops, so nothing was sent. Try again in a moment.");
+  // The vault counts up from 1 and stores the next id. It has none before the first drop.
+  const next=instance.value.storage?.find(({key})=>scValToNative(key)?.[0]==="NextId");
+  const count=next?Number(scValToNative(next.val))-1:0;
+  await Promise.all(Array.from({length:Math.ceil(count/200)},async(_,page)=>{
+    const ids=Array.from({length:Math.min(200,count-page*200)},(_,i)=>BigInt(page*200+i+1));
+    for(const record of await entries(...ids.map(id=>xdr.ScVal.scvVec([symbol("Record"),u64(id)])))){
+      const key=scValToNative(record)?.terms?.link_key;
+      if(key)found.add(Buffer.from(key).toString("hex"));
+    }
+  }));
+  return found;
 }
 export async function simulate(target:string,method:string,args:xdr.ScVal[]) {
   // Simulation only. Channels supplies the actual fee-paying transaction source.

@@ -5,7 +5,8 @@ export type DropState = {
   id:bigint; creator:string; remaining:number; units:bigint; status:string[];
   terms:{occasion:number; asset:string; per_slot:bigint; slots:number; expires_ms:bigint; metadata_hash:Uint8Array; link_key?:Uint8Array; code_hash?:Uint8Array};
 };
-export type Draft = {occasion:number; asset:string; amount:bigint; slots:number; expires:bigint; note:string};
+// `nonce` makes a drop unlike every other one. The chain code adds it before funding. See integrations/keys.ts.
+export type Draft = {occasion:number; asset:string; amount:bigint; slots:number; expires:bigint; note:string; nonce?:Uint8Array};
 // An open link carries a key anyone can use. A bound link only works for one address.
 export type Link = {note:string; seed?:string; bound?:{to:string; signature:Uint8Array}};
 export type Payment = {to:string; amount:bigint; id:bigint; hash:string; url:string};

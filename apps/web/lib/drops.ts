@@ -6,9 +6,13 @@ const same=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((byte,i)=>b
 export const together=(drops:DropState[],d:DropState,now:number)=>d.terms.occasion!==1?[d]:drops.filter(o=>statusOf(o,now)==="Open"&&o.terms.occasion===1&&
   o.terms.asset===d.terms.asset&&o.terms.expires_ms===d.terms.expires_ms&&same(o.terms.metadata_hash,d.terms.metadata_hash));
 
+// The vault stores 32 bytes about the note and never reads them. Drops made since link keys are unique hold
+// this mark, a random 12-byte nonce and half a hash of the note. Older drops hold only the note's hash.
+export const saltMark=[0x44,0x4b,0x4e,0x33];
+export const salted=(metadata:Uint8Array)=>metadata.length===32&&saltMark.every((byte,i)=>metadata[i]===byte);
 // SHA-256 of an empty note.
 const blank=[0xe3,0xb0,0xc4,0x42,0x98,0xfc,0x1c,0x14];
-export const hasNote=(d:DropState)=>blank.some((byte,i)=>d.terms.metadata_hash[i]!==byte);
+export const hasNote=({terms:{metadata_hash:m}}:DropState)=>blank.some((byte,i)=>m[i+(salted(m)?16:0)]!==byte);
 
 // Recipients are not on-chain. A pasted list belongs to a payout when it has the right number of people for each amount.
 export function assign(drops:DropState[],rows:{to:string;amount:bigint}[]):string[][]|undefined{

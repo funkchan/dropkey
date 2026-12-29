@@ -6,7 +6,7 @@
 
 - Constructor takes one to three trusted seven-decimal SAC addresses. The deployment script derives them from asset identifiers. Never deploy with arbitrary token contracts. No admin withdrawal or upgrade entrypoint.
 - The instance stores Assets, NextId and the mutation lock. Persistent Record(id), Claimed(id, address), Count(creator) and Owned(creator, index) back get, has_claimed, count and owned. Archived data must be restored before use. Automatic TTL maintenance is not included.
-- create requires creator authorization over all terms and the nested SAC transfer. Per-slot amount and count must be positive. Funding is checked i128 multiplication. The vault checks the received balance delta. Metadata is SHA-256 of UTF-8 note bytes. The occasion field is 0 for cash, 1 for payouts, 2 for giveaways and 3 for rewards.
+- create requires creator authorization over all terms and the nested SAC transfer. Per-slot amount and count must be positive. Funding is checked i128 multiplication. The vault checks the received balance delta. The vault stores the 32 metadata bytes and never reads them. See Link keys for what the app puts there. The occasion field is 0 for cash, 1 for payouts, 2 for giveaways and 3 for rewards.
 - A shared link permits any holder to claim once per address. It is not a one-person guarantee.
 - A payout list reserves each payment. The browser creates one drop per distinct amount with one slot per recipient and signs each recipient's claim with the link key. The key never leaves the sender's browser. The link carries that signature instead of the key, so the vault accepts it only from that address. Recipient addresses are not stored in the drop.
 - claim requires claimant authorization, all configured proofs, unexpired Open state and an unused address. Only the authenticated claimant receives the amount. The final slot marks Filled.
@@ -34,13 +34,25 @@ The sender's browser derives each link's seed, so the sender can make the link a
 - A SEP-53 signature from the sender's wallet over a fixed message that names the purpose, version, site, vault and network.
 - The PRF output of the sender's passkey for an input with the same purpose, version, network and vault. A WebAuthn signature is different every time, so it is never used as a root.
 
-The seed is HKDF-SHA256 of that root. The info field is the XDR of a purpose tag, version, network, vault, creator and the drop's own terms. The link holds the seed, never the signature.
+The seed is HKDF-SHA256 of that root. The info field is the XDR of a purpose tag, version, network, vault, creator and everything the vault stores about the drop. The link holds the seed, never the signature.
+
+Every drop gets a random nonce, so two drops never share a key, even with the same terms in the same second. The nonce is public and sits in the metadata field, where the sender can read it back:
+
+| Bytes | Content |
+| --- | --- |
+| 0 to 3 | `DKN3` |
+| 4 to 15 | Random nonce, one for each drop or payout |
+| 16 to 31 | First half of SHA-256 of bytes 0 to 15 and the UTF-8 note, or of nothing if there is no note |
+
+The drops of one payout share a nonce and differ in their amount. A counter was not used instead, because two devices can read the same next number at the same time. The vault accepts only whole-second expiries, so milliseconds could not help.
+
+Before funding, the app also compares each new public key with the key of every drop in the vault. It retries with a new nonce, and funds nothing if the third try is still in use.
 
 The drop id is not part of the seed, because the vault assigns the id after it receives the public key. The signature for each claim does cover the network, vault, drop id and recipient, so it works for one address on one drop.
 
 The root secret stays in page memory and is never stored or sent. Whoever obtains it can open all of the sender's open shared links, so sign the message only on Dropkey's own site. A wallet or passkey that cannot produce a repeatable secret gets a random seed, and the app says that the link cannot be shown again.
 
-`linkVersion` in [chain.ts](../integrations/chain.ts) is part of the message, the PRF input and the info field. Raising it gives all later links new keys. It does not revoke links that are already funded. Their public keys are fixed on-chain, and the vault has no way to change a key or cancel early. Links made under an earlier version keep working but cannot be shown again.
+`linkVersion` in [chain.ts](../integrations/chain.ts) is part of the message, the PRF input and the info field. Raising it gives all later links new keys. It does not revoke links that are already funded. Their public keys are fixed on-chain, and the vault has no way to change a key or cancel early. The app can still show links from versions 1 and 2 again, for which it asks for that version's signature. Those versions had no nonce, and their metadata field is the SHA-256 of the note.
 
 ## Payout helper
 

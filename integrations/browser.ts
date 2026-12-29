@@ -11,11 +11,11 @@ import {connected,keepWallet,remember} from "../apps/web/lib/memory.ts";
 import {perApproval} from "../apps/web/payouts.ts";
 import {appOrigin} from "../apps/web/lib/origin.ts";
 import {openAccount,resume,unfinished} from "./account.ts";
-import {linkKey,linkMessage,messageSecret,passkeyInput} from "./keys.ts";
+import {distinctKeys,linkKey,linkMessage,messageSecret,passkeyInput,versionsOf} from "./keys.ts";
 import {boundFragment,openFragment,openLink} from "./links.ts";
 import {operable,theme,walletIcon} from "./wallets.ts";
 import { Keypair, TransactionBuilder, addr, batchArgs, claimArgs, claimsOf, confirmed, createArgs, draftTerms, empty,
-  i128, latest, network, patient, prepared, read, server, simulate, since, submit, u32, u64, url, xdr } from "./chain.ts";
+  i128, latest, linkVersion, network, patient, prepared, read, server, simulate, since, submit, u32, u64, url, usedKeys, xdr, type Terms } from "./chain.ts";
 
 let initialized=false;
 // The picker draws its rows before it listens for a choice, and looks for installed wallets in between. A quick
@@ -58,14 +58,14 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
     return events[0]&&{hash:events[0].txHash,ledger:events[0].ledger};
   }
   const ask=async<T>(prompt:Promise<T>)=>{const answer=await prompt;report("stellar");return answer;};
-  // The secrets link keys are made from, by account. They last as long as the page and are never stored.
+  // The secrets link keys are made from, by account and version. They last as long as the page and are never stored.
   const secrets=new Map<string,Uint8Array>();
   // A passkey can produce the same secret each time through the browser's PRF extension.
-  const prf={prf:{eval:{first:passkeyInput(vault)}}} as AuthenticationExtensionsClientInputs;
+  const prf=(version:number)=>({prf:{eval:{first:passkeyInput(vault,version)}}}) as AuthenticationExtensionsClientInputs;
   type Assertion=Parameters<typeof startAuthentication>[0];
-  async function assertion(options:Assertion,derive:boolean){
+  async function assertion(options:Assertion,version?:number){
     report("passkey");
-    const answer=await ask(startAuthentication(derive?{...options,optionsJSON:{...options.optionsJSON,extensions:{...options.optionsJSON.extensions,...prf}}}:options));
+    const answer=await ask(startAuthentication(version?{...options,optionsJSON:{...options.optionsJSON,extensions:{...options.optionsJSON.extensions,...prf(version)}}}:options));
     const results=answer.clientExtensionResults as {prf?:{results?:{first?:ArrayBuffer}}};
     const first=results.prf?.results?.first;
     delete results.prf;
@@ -79,7 +79,7 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
     const reply=await post(origin+"/api/lookup/challenge",{},AbortSignal.timeout(5000));
     // Without the server's challenge, accounts this browser already knows still open.
     const challenge:string=reply?.ok?(await reply.json()).challenge:newChallenge();
-    const {answer:response,secret}=await assertion({optionsJSON:{challenge,rpId:new URL(origin).hostname,userVerification:"required",timeout:60000}},true);
+    const {answer:response,secret}=await assertion({optionsJSON:{challenge,rpId:new URL(origin).hostname,userVerification:"required",timeout:60000}},linkVersion);
     const library=kit as unknown as {indexer:unknown;connectWithCredentials(credential:string,contract:undefined,proof:object):Promise<{contractId:string}>};
     library.indexer={async lookupWalletCandidates(){
       const found=await post(origin+"/api/lookup/account",{challenge,response});
@@ -92,32 +92,41 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
     }};
     try{
       const {contractId}=await library.connectWithCredentials(response.id,undefined,{response,challenge});
-      if(secret)secrets.set(contractId,secret);
+      if(secret)secrets.set(contractId+linkVersion,secret);
       return contractId;
     }finally{library.indexer=null;}
   }
-  async function passkeySecret(){
+  async function passkeySecret(version:number){
     const able=await (PublicKeyCredential as unknown as {getClientCapabilities?():Promise<Record<string,boolean>>}).getClientCapabilities?.();
     if(!kit?.credentialId||!able?.["extension:prf"])return;
     return (await assertion({optionsJSON:{challenge:newChallenge(),rpId:new URL(origin).hostname,userVerification:"required",
-      allowCredentials:[{id:kit.credentialId,type:"public-key"}]}},true)).secret;
+      allowCredentials:[{id:kit.credentialId,type:"public-key"}]}},version)).secret;
   }
-  async function walletSecret(owner:string){
+  async function walletSecret(owner:string,version:number){
     report("links");prepare();
-    const message=linkMessage(origin,vault);
+    const message=linkMessage(origin,vault,version);
     try{return messageSecret(owner,message,(await approval(wallets.signMessage(message,{networkPassphrase:network,address:owner}))).signedMessage);}
     catch(e){
       if((e as {code?:unknown}).code==="cancelled")throw e;
       // Some wallets cannot sign messages. Their links work, but cannot be made again.
     }
   }
-  async function secretOf(owner:string){
-    const secret=secrets.get(owner)??await (owner.startsWith("C")?passkeySecret():walletSecret(owner));
-    if(secret)secrets.set(owner,secret);
+  async function secretOf(owner:string,version=linkVersion){
+    const secret=secrets.get(owner+version)??await (owner.startsWith("C")?passkeySecret(version):walletSecret(owner,version));
+    if(secret)secrets.set(owner+version,secret);
     return secret;
   }
-  const newKey=async(secret:Uint8Array|undefined,owner:string,draft:Draft)=>
-    secret?linkKey(secret,vault,owner,draftTerms(draft)):Keypair.random();
+  const newKeys=async<T extends Draft>(secret:Uint8Array|undefined,owner:string,drafts:T[])=>
+    distinctKeys(drafts,async draft=>secret?linkKey(secret,vault,owner,draftTerms(draft)):Keypair.random(),await usedKeys(vault));
+  async function keyAgain(owner:string,terms:Terms&{link_key?:Uint8Array}){
+    for(const version of versionsOf(terms)){
+      const secret=await secretOf(owner,version);
+      if(!secret)throw notice("This "+(owner.startsWith("C")?"browser":"wallet")+" can’t make links again. The links you saved still work.");
+      const key=await linkKey(secret,vault,owner,terms,version);
+      if(terms.link_key&&key.rawPublicKey().every((b:number,i:number)=>b===terms.link_key![i]))return key;
+    }
+    throw notice("This drop’s link was made in a way that can’t be repeated, so it can’t be shown again. The link you saved still works.");
+  }
   const claimUrl=(id:bigint,fragment:string)=>origin+"/claim/"+id+"#"+fragment;
   async function signature(owner:string,target:string,method:string,args:xdr.ScVal[],until?:number){
     const tx=await prepared(owner,target,method,args,until);
@@ -173,7 +182,7 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
           // Many passkeys only produce link secrets later if they were created with the extension.
           startRegistration:options=>{report("passkey");return ask(startRegistration({...options,
             optionsJSON:{...options.optionsJSON,extensions:{...options.optionsJSON.extensions,prf:{}} as AuthenticationExtensionsClientInputs}}));},
-          startAuthentication:async options=>(await assertion(options,false)).answer
+          startAuthentication:async options=>(await assertion(options)).answer
         },
         // The passkey library's own lookup service is not used. See signIn.
         indexerUrl:false});
@@ -195,8 +204,8 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
       return openAccount(kit,storage,birth);
     },
     async fund(draft,creator){
-      const secret=await secretOf(creator),key=await newKey(secret,creator,draft);
-      const args=createArgs(creator,draft,key);
+      const secret=await secretOf(creator),[made]=await newKeys(secret,creator,[draft]),{key}=made;
+      const args=createArgs(creator,made.draft,key);
       const receipt=creator.startsWith("C")?await sponsored(vault,"create",args):await signed(creator,"create",args);
       if(typeof receipt.value!=="bigint")throw notice("The drop was funded, but Stellar’s reply was incomplete. Open your dashboard to get its link.");
       remember(vault,receipt.value,{note:draft.note});
@@ -210,11 +219,7 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
       const groups=new Map<bigint,string[]>();
       for(const {to,amount} of rows)groups.set(amount,[...groups.get(amount)??[],to]);
       const secret=await secretOf(creator);
-      const drops:{draft:Draft;to:string[];key:Keypair}[]=[];
-      for(const [amount,to] of groups){
-        const full={...draft,amount,slots:to.length};
-        drops.push({draft:full,to,key:await newKey(secret,creator,full)});
-      }
+      const drops=await newKeys(secret,creator,[...groups].map(([amount,to])=>({...draft,amount,slots:to.length,to})));
       const size=batch?perApproval:1;
       let funded=0;
       for(let from=0;from<drops.length;from+=size){
@@ -226,7 +231,7 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
         });
         const ids=(Array.isArray(value)?value:[value]) as bigint[];
         if(ids.length!==group.length||ids.some(id=>typeof id!=="bigint"))throw notice("The payments were funded, but Stellar’s reply was incomplete. Open your dashboard to get their links.");
-        const payments=group.flatMap(({draft:{amount,note},to,key},i)=>{
+        const payments=group.flatMap(({draft:{amount,note,to},key},i)=>{
           funded+=to.length;
           remember(vault,ids[i],{note,to});
           return to.map((to):Payment=>({to,amount,id:ids[i],hash,url:claimUrl(ids[i],boundFragment(vault,ids[i],to,key,note))}));
@@ -235,15 +240,14 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
       }
     },
     async links(owner,drops){
-      const secret=await secretOf(owner);
-      if(!secret)throw notice("This "+(owner.startsWith("C")?"browser":"wallet")+" can’t make links again. The links you saved still work.");
-      return (await Promise.all(drops.map(async({drop:{id,terms},note,to})=>{
-        const key=await linkKey(secret,vault,owner,terms);
-        if(!terms.link_key||!key.rawPublicKey().every((b:number,i:number)=>b===terms.link_key![i]))
-          throw notice("This drop’s link was made in a way that can’t be repeated, so it can’t be shown again. The link you saved still works.");
-        return to?to.map(to=>({to,amount:terms.per_slot,id,url:claimUrl(id,boundFragment(vault,id,to,key,note))})):
-          [{to:"",amount:terms.per_slot,id,url:claimUrl(id,openFragment(key,note))}];
-      }))).flat();
+      const made:Omit<Payment,"hash">[]=[];
+      // One at a time, so the wallet or passkey is asked once for all of them.
+      for(const {drop:{id,terms},note,to} of drops){
+        const key=await keyAgain(owner,terms),amount=terms.per_slot;
+        if(to)made.push(...to.map(to=>({to,amount,id,url:claimUrl(id,boundFragment(vault,id,to,key,note))})));
+        else made.push({to:"",amount,id,url:claimUrl(id,openFragment(key,note))});
+      }
+      return made;
     },
     get,
     async owned(creator,offset){
