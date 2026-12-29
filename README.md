@@ -43,7 +43,7 @@ To try it, fund a small XLM drop from a testnet wallet, open the link in another
 
 ## Deploy to Cloudflare Workers
 
-The app runs on Workers through [OpenNext](https://opennext.js.org/cloudflare). [`apps/web/wrangler.jsonc`](apps/web/wrangler.jsonc) attaches the custom domain and the rate limits.
+The app runs on Workers through [OpenNext](https://opennext.js.org/cloudflare). [`apps/web/wrangler.jsonc`](apps/web/wrangler.jsonc) attaches the custom domain and the relay limiter.
 
 ```sh
 npm ci
@@ -55,7 +55,7 @@ npm run deploy
 
 `CHANNELS_API_KEY` is the only secret. The build takes public values from `.env.example`, ignores `.env.local` and stops if a local secret appears in the bundle. For another domain, change it in `wrangler.jsonc` and `scripts/worker.sh`. Passkeys are tied to the domain, so moving it means recipients start with new passkeys.
 
-The relay only sponsors Dropkey calls from verified passkey accounts, only from the app's own origin. It allows 30 requests a minute per visitor and 60 in total. Cloudflare counts these per location, so they are approximate.
+The relay only sponsors Dropkey calls from verified passkey accounts, only from the app's own origin. It allows 30 requests a minute per visitor and 60 in total. A Durable Object keeps both counts, so they hold across Worker instances and locations.
 
 ## What is unfinished
 
@@ -65,7 +65,7 @@ The relay only sponsors Dropkey calls from verified passkey accounts, only from 
 - Cash links and giveaways are not reserved for a named person. Anyone holding the link can claim an open slot.
 - There is no early cancellation. Senders take back unclaimed funds after expiry.
 - A passkey account is found on the device that created it. Signing in from a new device needs an indexer that is not set up.
-- Browser tests use a virtual passkey and a scripted wallet. EURC has not been run through the browser.
+- Browser tests use a virtual passkey and a scripted wallet.
 - The npm audit reports no high findings. Low and moderate ones remain in wallet-connector and build dependencies.
 
 **Roadmap:** Blend v2.1 yield on unclaimed funds and an ML-DSA-65 (post-quantum) clawback lock. The vault rejects both today, and `contracts/blend_adapter` and `contracts/pq_admin` hold only their interfaces.

@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {rejectRequest,allowedInvocation,addressCredential} from "./lib/relay-policy.ts";
-import {localLimits,withinLimits} from "./lib/relay-limit.ts";
+import {admit,localLimiter} from "./lib/relay-limit.ts";
 
 test("Channels accepts only same-origin, bounded JSON",()=>{
   const origin="https://dropkey.test";
@@ -30,14 +30,18 @@ test("sponsorship accepts signed address credentials only",()=>{
   for(const type of ["sorobanCredentialsAddress","sorobanCredentialsAddressV2"])assert(addressCredential({type}));
   for(const type of ["sorobanCredentialsSourceAccount","sorobanCredentialsAddressWithDelegates"])assert(!addressCredential({type}));
 });
-test("one visitor cannot spend the shared allowance",async()=>{
-  const used=[];
-  const limits={RELAY_VISITOR:{limit:async({key})=>({success:key!=="busy"})},RELAY_TOTAL:{limit:async({key})=>{used.push(key);return {success:used.length<=1};}}};
-  assert.equal(await withinLimits(limits,"busy"),false);
-  assert.deepEqual(used,[]);
-  assert.equal(await withinLimits(limits,"new"),true);
-  assert.equal(await withinLimits(limits,"new"),false);
-  const local=localLimits();
-  for(let i=0;i<60;i++)assert(await withinLimits(local,"local"));
-  assert.equal(await withinLimits(local,"local"),false);
+test("relay limits hold per visitor, in total and over a sliding minute",()=>{
+  let hits=[];
+  const ask=(visitor,now)=>{const next=admit(hits,visitor,now);if(next)hits=next;return !!next;};
+  for(let i=0;i<30;i++)assert(ask("busy",i));
+  assert(!ask("busy",40));
+  for(let i=0;i<30;i++)assert(ask("other",50));
+  assert(!ask("new",60));
+  assert.equal(hits.length,60);
+  assert(!ask("busy",59999));
+  assert(ask("busy",60000));
+  assert(!ask("busy",60000));
+  const local=localLimiter();
+  for(let i=0;i<60;i++)assert(local.allow("local"));
+  assert(!local.allow("local"));
 });

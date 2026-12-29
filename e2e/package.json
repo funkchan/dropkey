@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "flow": "node --experimental-strip-types flow.ts",
+    "limits": "node --experimental-strip-types limits.ts",
     "payouts": "node --experimental-strip-types payouts.ts",
     "states": "node --experimental-strip-types states.ts"
   },

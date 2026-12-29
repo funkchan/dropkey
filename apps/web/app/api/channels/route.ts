@@ -1,14 +1,14 @@
 import {getCloudflareContext} from "@opennextjs/cloudflare";
 import {rejectRequest} from "../../../lib/relay-policy";
-import {localLimits,withinLimits,type Limits} from "../../../lib/relay-limit";
+import {localLimiter,type Limiter} from "../../../lib/relay-limit";
 import {appOrigin} from "../../../lib/origin";
 import {config} from "../../../lib/config";
 
-const memory=localLimits();
-function limits():Limits{
+const memory=localLimiter();
+function limiter():Limiter{
   let env:unknown;
   try{env=getCloudflareContext().env;}catch{return memory;}
-  return env as Limits;
+  return (env as {RELAY_LIMITER:{getByName(name:string):Limiter}}).RELAY_LIMITER.getByName("all");
 }
 
 export function GET(){
@@ -20,7 +20,7 @@ export async function POST(request:Request){
   if(!key||!config.vault)return new Response(null,{status:503});
   const rejection=rejectRequest(request,appOrigin(config.appUrl,request.url));
   if(rejection)return new Response(null,{status:rejection});
-  if(!await withinLimits(limits(),request.headers.get("cf-connecting-ip")??"local"))return new Response(null,{status:429});
+  if(!await limiter().allow(request.headers.get("cf-connecting-ip")??"local"))return new Response(null,{status:429});
   try{
     const {sponsor}=await import("../../../../../integrations/sponsor.mjs");
     const hash=await sponsor(await request.json(),config,key);
