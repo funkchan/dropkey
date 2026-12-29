@@ -17,5 +17,8 @@
     "stellar": "npm ci --prefix integrations && npm run build --prefix integrations",
     "smoke": "node --experimental-strip-types scripts/smoke-testnet.ts",
     "typecheck": "npm run typecheck -w apps/web && npm run check --prefix integrations"
+  },
+  "overrides": {
+    "terser": "^5.51.4"
   }
 }
