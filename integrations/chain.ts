@@ -36,6 +36,7 @@ const reasons:Record<string,string>={
 function explain(method:string,e:unknown){
   const text=e instanceof Error?e.message:String(e);
   const code=text.match(/Error\(Contract, #(\d+)\)/)?.[1];
+  if(/^Stellar is busy/.test(text))return Error(text);
   if(/Account not found/i.test(text))return Error("This wallet is not funded on Stellar Testnet yet. Fund it with Friendbot and try again.");
   return Object.assign(Error(reasons[method+":"+code]??"Stellar could not run this transaction."+(code?" Contract error "+code+".":" Try again in a moment.")),{code:method+":"+code});
 }
@@ -67,10 +68,21 @@ export function transaction(source:Account,target:string,method:string,args:xdr.
     .addOperation(new Contract(target).call(method,...args)).setTimeout(120).build();
 }
 
+// The public RPC server turns simulations away when it is busy. They change nothing, so asking again is safe.
+async function patient<T>(ask:()=>Promise<T>):Promise<T>{
+  for(let wait=400;;wait*=2){
+    try{return await ask();}
+    catch(e){
+      if(!/queue full|retry later|too many requests/i.test((e as Error)?.message??""))throw e;
+      if(wait>3200)throw Error("Stellar is busy right now. Try again in a moment.");
+      await new Promise(resolve=>setTimeout(resolve,wait*(1+Math.random())));
+    }
+  }
+}
 export async function simulate(target:string,method:string,args:xdr.ScVal[]) {
   // Simulation only. Channels supplies the actual fee-paying transaction source.
   const tx=transaction(new Account(Keypair.random().publicKey(),"0"),target,method,args);
-  const sim=await server.simulateTransaction(tx);
+  const sim=await patient(()=>server.simulateTransaction(tx));
   if(rpc.Api.isSimulationError(sim))throw explain(method,sim.error);
   if(!sim.result||rpc.Api.isSimulationRestore(sim))throw Error("This drop is archived on Stellar and must be restored first.");
   const {body}=new Contract(target).call(method,...args);
@@ -96,6 +108,9 @@ export async function submit(tx:Parameters<typeof server.sendTransaction>[0]){
   return confirmed(result.hash);
 }
 export async function prepared(creator:string,target:string,method:string,args:xdr.ScVal[]){
-  try{return await server.prepareTransaction(transaction(await server.getAccount(creator),target,method,args));}
+  try{
+    const tx=transaction(await server.getAccount(creator),target,method,args);
+    return await patient(()=>server.prepareTransaction(tx));
+  }
   catch(e){throw explain(method,e);}
 }
