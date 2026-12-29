@@ -1,7 +1,8 @@
 // Full lifecycle in Chromium against the deployed testnet vault. Every transaction is real.
 import {writeFileSync} from "node:fs";
+import type {Page} from "playwright";
 import {Keypair,addr,expert,read,server} from "../integrations/chain.ts";
-import {authenticator,base,buy,check,decode,issues,launch,open,redact,shoot,shots,vaultId} from "./harness.ts";
+import {authenticator,base,buy,check,decode,issues,launch,open,record,redact,shoot,shots,vaultId} from "./harness.ts";
 
 const {vault,tokens}=vaultId;
 const asset=process.env.ASSET||"XLM";
@@ -14,6 +15,16 @@ const creator=Keypair.random();
 await server.requestAirdrop(creator.publicKey());
 if(asset!=="XLM")await buy(creator,asset,String(given));
 const browser=await launch();
+const stored=(page:Page)=>page.evaluate(async()=>{
+  const found:unknown[]=[document.cookie,{...localStorage},{...sessionStorage}];
+  const plain=(value:unknown)=>JSON.stringify(value,(_,v)=>typeof v==="bigint"?String(v):v);
+  for(const {name} of await indexedDB.databases()){
+    const db=await new Promise<IDBDatabase>((ok,no)=>{const r=indexedDB.open(name!);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});
+    for(const table of db.objectStoreNames)found.push(await new Promise(ok=>{const r=db.transaction(table).objectStore(table).getAll();r.onsuccess=()=>ok(r.result);}));
+    db.close();
+  }
+  return plain(found);
+});
 const results:Record<string,unknown>={vault,creator:creator.publicKey()};
 try{
   console.log("Planner and funding");
@@ -46,6 +57,7 @@ try{
   console.log("Claim with passkey");
   const taker=await open(browser);
   const q=taker.page;
+  const requests=record(taker.context);
   const device=await authenticator(taker.context,q);
   const relayed:string[]=[];
   q.on("response",async r=>{
@@ -67,6 +79,14 @@ try{
   check((await device.credentials()).length===1,"one resident passkey registered");
   check(relayed.length===2&&relayed.every(r=>r.startsWith("200")),"wallet deploy and claim both went through /api/channels: "+relayed.map(r=>r.slice(0,3)));
   check(!q.url().includes("#"),"secret fragment removed from the address bar");
+
+  console.log("Link key and third parties");
+  const secret=link.split("#")[1].split(".")[0];
+  check(requests.length>10&&!requests.some(r=>r.text.includes(secret)),"no request carries the link's private key in its URL, headers or body ("+requests.length+" requests)");
+  check(!(await stored(q)).includes(secret),"the private key is not in cookies, local storage, session storage or IndexedDB");
+  check(!requests.some(r=>/cloudflareinsights|\/cdn-cgi\//.test(r.url)),"no request to Cloudflare analytics");
+  results.hosts=[...new Set(requests.filter(r=>r.url.startsWith("http")).map(r=>new URL(r.url).host))].sort();
+  console.log("  hosts contacted:",results.hosts);
 
   console.log("On-chain verification");
   const tx=await server.getTransaction(claimHash);

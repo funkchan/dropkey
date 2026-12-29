@@ -1,4 +1,4 @@
-import {chromium,type Browser,type BrowserContext,type Page} from "playwright";
+import {chromium,firefox,webkit,type Browser,type BrowserContext,type BrowserType,type Page} from "playwright";
 import {mkdirSync,readFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import {Keypair,TransactionBuilder,network,read} from "../integrations/chain.ts";
@@ -20,15 +20,23 @@ export function check(ok:unknown,label:string){
   if(!ok)note("FAILED",label);
 }
 
-export const launch=()=>chromium.launch();
+// BROWSER=webkit or firefox runs pages in Safari's or Firefox's engine. Virtual passkeys need Chromium.
+export const launch=()=>({chromium,firefox,webkit}[process.env.BROWSER||"chromium"] as BrowserType).launch();
+
+// Records everything the pages of a context send, to prove where a link's private key goes.
+export function record(context:BrowserContext){
+  const sent:{url:string;text:string}[]=[];
+  context.on("request",r=>{sent.push({url:r.url(),text:[r.url(),JSON.stringify(r.headers()),r.postData()??""].join("\n")});});
+  return sent;
+}
 
 // Every page reports console errors, uncaught exceptions and failed same-origin requests.
 export async function open(browser:Browser,options:{wallet?:{key:Keypair;reject?:boolean}}={}){
-  const context=await browser.newContext({viewport:{width:1440,height:900},permissions:["clipboard-read","clipboard-write"]});
+  const context=await browser.newContext({viewport:{width:1440,height:900},permissions:process.env.BROWSER?[]:["clipboard-read","clipboard-write"]});
   if(options.wallet)await installWallet(context,options.wallet);
   const page=await context.newPage();
   page.on("pageerror",e=>note("pageerror",new URL(page.url()).pathname+" "+e.message));
-  page.on("console",m=>{if(m.type()==="error")note("console",new URL(page.url()).pathname+" "+m.text()+" "+(m.location().url||""));});
+  page.on("console",m=>{if(m.type()==="error")note(/Content[- ]Security[- ]Policy/i.test(m.text())?"FAILED":"console",new URL(page.url()).pathname+" "+m.text()+" "+(m.location().url||""));});
   page.on("dialog",d=>void d.accept());
   return {context,page};
 }

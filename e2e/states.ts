@@ -18,7 +18,10 @@ async function drop(occasion:number,xlm:bigint,slots:number,seconds:number,note=
 const browser=await launch();
 const said=async(page:Page)=>(await page.locator('[role=status],[role=alert]').allInnerTexts()).join(" ").trim();
 async function step(name:string,fn:()=>Promise<void>){
-  try{await fn();}catch(e){check(false,name+": "+(e as Error).message.split("\n")[0]);}
+  try{await fn();}catch(e){
+    check(false,name+": "+(e as Error).message.split("\n")[0]);
+    console.log(await browser.contexts().at(-1)?.pages()[0]?.locator("body").innerText().then(t=>t.replace(/S[A-Z2-7]{55}/g,"[secret]").slice(0,900)).catch(()=>""));
+  }
 }
 const messages:Record<string,string>={};
 async function capture(page:Page,name:string){

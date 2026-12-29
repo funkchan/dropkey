@@ -13,4 +13,6 @@ npm run states --prefix e2e
 
 `ASSET=EURC` also works, with smaller amounts because little EURC is for sale on testnet. `BASE_URL=http://localhost:8787 npm run limits --prefix e2e` bursts the relay on `npm run preview` or the public URL, using a new connection for each request. It takes about four minutes, so run it apart from the others.
 
+`npm run pages --prefix e2e` checks the security headers on every page of a Workers build. Add `BROWSER=webkit` or `BROWSER=firefox` for Safari's and Firefox's engines, after `npx --prefix e2e playwright install webkit firefox`. It tries one blocked request on purpose.
+
 `flow` funds a drop, reads the QR, claims with a virtual passkey, then checks on Horizon and RPC who paid the fee. `payouts` funds a CSV list and checks that each link pays only its own address. `states` captures every screen and error at 390 and 1440 pixels. All three write to docs/screenshots with the private key removed from links and QR codes. Set BASE_URL to test another origin, such as `http://localhost:8787` for `npm run preview` or the public URL.
