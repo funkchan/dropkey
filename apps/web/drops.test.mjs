@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {short,timeLeft} from "./lib/format.ts";
-import {statusOf,summarize} from "./lib/drops.ts";
+import {assign,hasNote,together,statusOf,summarize} from "./lib/drops.ts";
 import {addressProblem} from "./payouts.ts";
 
 const minute=60000,hour=60*minute,day=24*hour;
@@ -35,4 +35,24 @@ test("a destination is checked before anything is signed",()=>{
   assert.equal(addressProblem(good),undefined);
   assert.match(addressProblem(good.slice(0,-1)+"8"),/not a valid Stellar address/);
   assert.match(addressProblem("S"+"A".repeat(55)),/secret key/);
+});
+
+test("a payout's drops are found together and matched to a pasted list",()=>{
+  const digest=n=>new Uint8Array(32).fill(n);
+  const payout=(id,per_slot,slots,more={})=>({id,status:["Open"],remaining:slots,units:per_slot*BigInt(slots),
+    terms:{occasion:1,asset:"XLM",per_slot,slots,expires_ms:5000n,metadata_hash:digest(1),...more}});
+  const a=payout(1n,30n,2),b=payout(2n,45n,1);
+  const others=[payout(3n,30n,1,{expires_ms:6000n}),payout(4n,30n,1,{metadata_hash:digest(2)}),payout(5n,30n,1,{asset:"USDC"}),payout(6n,30n,1,{occasion:0}),
+    {...payout(7n,30n,1),status:["Filled"]}];
+  assert.deepEqual(together([a,...others,b],a,1000).map(d=>d.id),[1n,2n]);
+  assert.deepEqual(together([a,...others,b],others[3],1000).map(d=>d.id),[6n]);
+  const rows=[{to:"x",amount:30n},{to:"y",amount:45n},{to:"z",amount:30n}];
+  assert.deepEqual(assign([a,b],rows),[["x","z"],["y"]]);
+  assert.equal(assign([a,b],rows.slice(1)),undefined);
+  assert.equal(assign([a,b],[...rows,{to:"w",amount:1n}]),undefined);
+});
+test("a drop knows whether it had a note",async()=>{
+  const drop=async note=>({terms:{metadata_hash:new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(note)))}});
+  assert.equal(hasNote(await drop("")),false);
+  assert.equal(hasNote(await drop("Lunch")),true);
 });

@@ -60,7 +60,7 @@ export default function Vault(){
   return <div className="vault"><main className="mx-auto max-w-3xl px-5 py-7 grid gap-4">
     <Header dark/><h1>Your Claims</h1>
     {restoring&&!address?<section className="panel empty" aria-busy="true" aria-label="Opening your account"/>:!address?<section className="panel empty">
-      <Icon name="passkey"/><h2>Open your account</h2><p>Drops you claim are kept in a Stellar account that only your passkey can open.</p>
+      <Icon name="passkey"/><h2>Open your account</h2><p>Drops you claim are kept in a Stellar account that only your passkey can open. It works on any device that has your passkey. New here? You get an account when you claim your first drop.</p>
       <Submit label={label} icon="passkey" onClick={()=>run("passkey",async c=>refresh(c,await c.passkey("connect")))}>Sign in with Passkey</Submit>
       <div className="sr-only">{status}</div>{problem}
     </section>:<>
@@ -77,7 +77,7 @@ export default function Vault(){
         {tooMuch&&<Problem id="amount-problem">You have {display(balance)} {asset}.</Problem>}
         <button disabled={!ready} onClick={()=>q&&setPlan({amount:q.amount,asset})}>Re-Drop as Link</button>
         {plan&&!plan.to&&confirmation}
-        {drop&&<Share key={drop.receipt.hash} drop={drop}/>}
+        {drop&&<Share key={drop.receipt.hash} drop={drop} again={{label:"Done",act:()=>setDrop(undefined)}}/>}
         <label>Stellar destination<input disabled={!!plan} value={to} placeholder="G… or C…" autoComplete="off" spellCheck={false} aria-invalid={checked&&!!wrong} aria-describedby={checked&&wrong?"to-problem":undefined}
           onBlur={()=>check(true)} onChange={e=>{check(false);setTo(e.target.value.trim());}}/></label>
         {checked&&wrong&&<Problem id="to-problem">{wrong[0].toUpperCase()+wrong.slice(1)}</Problem>}

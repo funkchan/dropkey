@@ -2,9 +2,10 @@
 import {useEffect,useState} from "react";
 import {useParams} from "next/navigation";
 import {display} from "../../../money";
-import {DropCard,Icon,Paused,Perks,Problem,Submit,Tx,useAction,chain,describe,useSponsor,type Failure} from "../../../lib/ui";
+import {Copy,DropCard,Icon,Paused,Perks,Problem,Submit,Tx,useAction,chain,describe,useSponsor,type Failure} from "../../../lib/ui";
 import {assetName} from "../../../lib/config";
 import {short,timeLeft,when} from "../../../lib/format";
+import {connected} from "../../../lib/memory";
 import type {DropState,Link} from "../../../lib/api";
 
 // Only shapes the placeholder. openLink() does the real checks once the drop is loaded.
@@ -21,9 +22,9 @@ const Reserved=({to}:{to:string})=><p className="reserved"><strong>Reserved for 
 function Loading({shape:{to,note}}:{shape:ReturnType<typeof outline>}){
   return <DropCard loading occasion={0} amount="00.00" asset="XLM" corner="0d 00h left" left="1 of 1 left" note={note}>
     {to&&<Reserved to={to}/>}
-    {!to?.startsWith("G")&&<Perks/>}
+    <Perks wallet={to?.startsWith("G")}/>
     <button className="primary" disabled><Icon name="passkey"/>Claim</button>
-    {to?to.startsWith("G")&&<p>Your wallet pays the small network fee.</p>:<button disabled>Use existing passkey</button>}
+    {!to&&<button disabled>Use existing passkey</button>}
   </DropCard>;
 }
 
@@ -38,9 +39,13 @@ export default function Claim(){
   const [other,setOther]=useState("");
   const [hash,setHash]=useState("");
   const [time,setTime]=useState(0);
+  // Browsers inside chat apps often have no passkeys, so people learn that before they tap.
+  const [able,setAble]=useState(true);
+  const [paidFee,setPaidFee]=useState(false);
   const {busy,label,run,status,error,problem}=useAction();
   useEffect(()=>{
     setShape(outline(location.hash.slice(1)));
+    setAble("PublicKeyCredential" in window);
     if(!/^[1-9]\d{0,19}$/.test(id)){setFailure({code:"missing",message:""});return;}
     let stopped=false,loaded=false;
     async function refresh(){
@@ -61,14 +66,15 @@ export default function Claim(){
   },[id]);
   const bound=link?.bound?.to;
   const byWallet=!!bound?.startsWith("G");
-  function claim(mode:"new"|"connect"|"switch"|"wallet"){
+  function claim(mode:"new"|"connect"|"switch"|"wallet",selfPaid=byWallet&&!sponsored){
     void run(mode==="wallet"?"wallet":"passkey",async c=>{
       if(!drop||!link)return;
-      const account=mode==="wallet"?await c.wallet():await c.passkey(mode);
+      const account=mode==="wallet"?(bound&&connected()?.address===bound?bound:await c.wallet()):await c.passkey(mode);
       // Nothing is signed when the link belongs to someone else.
       if(bound&&bound!==account){setOther(account);return;}
       setOther("");
-      setHash(await c.claim(drop,link,account));
+      setPaidFee(selfPaid);
+      setHash(await c.claim(drop,link,account,selfPaid));
       history.replaceState(null,"",location.pathname);
     });
   }
@@ -78,38 +84,42 @@ export default function Claim(){
       <Problem>This link doesn’t point to a drop.</Problem>
       <p>Ask the sender for the full link.</p><a className="button" href="/">Create a drop</a>
     </section>;
-    if(failure)return <section className="panel empty"><Problem>Stellar isn’t answering right now.</Problem><p>This page keeps trying.</p></section>;
+    if(failure)return <section className="panel empty"><Problem>Stellar isn’t answering right now.</Problem><p>Your drop is safe. This page keeps trying, or you can reload it now.</p><button onClick={()=>location.reload()}>Try again</button></section>;
     const open=drop?.status[0]==="Open",expired=!!drop&&drop.terms.expires_ms<=BigInt(time);
-    if(!drop||(open&&!expired&&!linkProblem&&!byWallet&&sponsored===null))return <Loading shape={shape}/>;
+    if(!drop||(open&&!expired&&!linkProblem&&sponsored===null))return <Loading shape={shape}/>;
     const {terms}=drop;
     const amount=display(terms.per_slot),asset=assetName(terms.asset),money=amount+" "+asset;
     const face={occasion:terms.occasion,amount,asset,note:link?.note};
     if(hash)return <DropCard {...face} claimed corner={<><Icon name="check"/>Claimed</>}>
-      <p>{byWallet?"Paid to your wallet.":"It’s in your account. You paid no network fee."}</p>
+      <p>{byWallet?"Paid to your wallet.":"It’s in your account."}{!paidFee&&" You paid no network fee."}</p>
       {!byWallet&&<a className="button primary" href="/vault">Open Your Claims</a>}
-      <div className="actions">{!byWallet&&<a className="button" href="/vault#redrop">Re-Drop as Link</a>}<Tx button hash={hash}/></div>
+      <div className="actions">{byWallet?<a className="button" href="/">Send money by link</a>:<a className="button" href="/vault#redrop">Re-Drop as Link</a>}<Tx button hash={hash}/></div>
     </DropCard>;
     if(!open)return <DropCard {...face} corner={drop.status[0]==="Filled"?"All claimed":"Returned"}>
-      <p>{drop.status[0]==="Filled"?"Nothing is left in this drop.":"The sender took this drop back."}</p>
+      <p>{drop.status[0]==="Filled"?"Nothing is left in this drop. If you claimed it, the money is in your account.":"The sender took this drop back. Ask them for a new link."}</p>
       {drop.status[0]==="Filled"&&<a className="button" href="/vault">Open Your Claims</a>}
     </DropCard>;
-    if(expired)return <DropCard {...face} corner="Expired"><p>This drop ended on {when(terms.expires_ms)}.</p></DropCard>;
+    if(expired)return <DropCard {...face} corner="Expired"><p>This drop ended on {when(terms.expires_ms)}. Ask the sender for a new link.</p></DropCard>;
     return <DropCard {...face} left={drop.remaining+" of "+terms.slots+" left"}
       corner={<time dateTime={new Date(Number(terms.expires_ms)).toISOString()} title={"Expires "+when(terms.expires_ms)}>{timeLeft(Number(terms.expires_ms)-time)}</time>}>
       {linkProblem?<Problem>{linkProblem}</Problem>:error?.code==="claim:5"?<>
         <p role="alert"><strong>You already claimed this drop.</strong></p>
         {!byWallet&&<a className="button primary" href="/vault">Open Your Claims</a>}
+      </>:!byWallet&&!able?<>
+        <Problem>This browser can’t use passkeys. Open this link in Safari or Chrome to claim.</Problem>
+        <Copy primary text={location.href}>Copy link</Copy>
       </>:!byWallet&&!sponsored?<Paused what="Claims" retry={retry}/>:<>
         {bound&&<Reserved to={bound}/>}
-        {!byWallet&&<Perks/>}
+        {(!byWallet||sponsored)&&<Perks wallet={byWallet}/>}
         {other&&bound?<>
           <Problem>This drop is for {short(bound)}. You’re using {short(other)}.</Problem>
           <Submit label={label} onClick={()=>claim(byWallet?"wallet":"switch")}>{byWallet?"Switch wallet":"Switch passkey"}</Submit>
         </>:<>
           <Submit label={label} icon={byWallet?undefined:"passkey"} onClick={()=>claim(byWallet?"wallet":bound?"connect":"new")}>Claim {money} with {byWallet?"your wallet":"Passkey"}</Submit>
-          {byWallet?<p>Your wallet pays the small network fee.</p>:!bound&&<button disabled={busy} onClick={()=>claim("connect")}>Use existing passkey</button>}
+          {byWallet?!sponsored&&<p>The fee sponsor is off right now, so your wallet pays the network fee, about 0.01 XLM.</p>:!bound&&<button disabled={busy} onClick={()=>claim("connect")}>Use existing passkey</button>}
         </>}
         {problem}
+        {byWallet&&error?.code==="sponsor"&&<button disabled={busy} onClick={()=>claim("wallet",true)}>Claim now and pay the fee (about 0.01 XLM)</button>}
       </>}
     </DropCard>;
   }

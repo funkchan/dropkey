@@ -1,6 +1,22 @@
 import type {DropState} from "./api";
 
 export type Status="Open"|"Claimed"|"Expired"|"Returned";
+// Drops funded together as one payout share everything but the amount and the number of recipients.
+const same=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((byte,i)=>byte===b[i]);
+export const together=(drops:DropState[],d:DropState,now:number)=>d.terms.occasion!==1?[d]:drops.filter(o=>statusOf(o,now)==="Open"&&o.terms.occasion===1&&
+  o.terms.asset===d.terms.asset&&o.terms.expires_ms===d.terms.expires_ms&&same(o.terms.metadata_hash,d.terms.metadata_hash));
+
+// SHA-256 of an empty note.
+const blank=[0xe3,0xb0,0xc4,0x42,0x98,0xfc,0x1c,0x14];
+export const hasNote=(d:DropState)=>blank.some((byte,i)=>d.terms.metadata_hash[i]!==byte);
+
+// Recipients are not on-chain. A pasted list belongs to a payout when it has the right number of people for each amount.
+export function assign(drops:DropState[],rows:{to:string;amount:bigint}[]):string[][]|undefined{
+  const lists=drops.map(d=>rows.filter(row=>row.amount===d.terms.per_slot).map(row=>row.to));
+  const fits=lists.every((list,i)=>list.length===drops[i].terms.slots)&&lists.flat().length===rows.length;
+  return fits?lists:undefined;
+}
+
 type Sums=Map<string,bigint>;
 
 export function statusOf(d:DropState,now:number):Status{

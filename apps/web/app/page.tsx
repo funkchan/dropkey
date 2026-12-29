@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { display, quote } from "../money";
 
-import {AssetPicker, DropCard, Header, Icon, Perks, Problem, Share, Submit, useAction, type Funded} from "../lib/ui";
+import {AssetPicker, DropCard, Header, Icon, Perks, Payer, Problem, Share, Submit, useAction, usePayer, type Funded} from "../lib/ui";
 import {Payouts} from "./payouts";
 import {config} from "../lib/config";
 import {timeLeft} from "../lib/format";
@@ -28,6 +28,14 @@ export default function Home() {
       </button>)}
     </section>
     {index===1?<Payouts days={kinds[1].days} lock={lock}/>:<Planner key={index} index={index} lock={lock}/>}
+    <section aria-labelledby="how" className="mt-12">
+      <h2 id="how">How it works</h2>
+      <ol className="steps">
+        <li className="panel"><h3>Fund a drop</h3><p>Choose an amount and approve it in your Stellar wallet. The money waits in escrow.</p></li>
+        <li className="panel"><h3>Share the link</h3><p>Send the link or QR code in any chat. You can get it again from your dashboard.</p></li>
+        <li className="panel"><h3>They claim it</h3><p>One tap with a passkey, no wallet and no fee. You can take back what nobody claims.</p></li>
+      </ol>
+    </section>
   </main>;
 }
 
@@ -39,8 +47,9 @@ function Planner({index,lock}:{index:number; lock:(v:boolean)=>void}) {
   const [asset,setAsset]=useState(Object.keys(config.tokens)[0]||"XLM");
   const [note,setNote]=useState("");
   const [drop,setDrop]=useState<Funded>();
-  const {label,run,status,problem}=useAction();
-  if(drop)return <Share drop={drop}/>;
+  const {busy,label,run,status,problem}=useAction();
+  const {address,choose,payer}=usePayer();
+  if(drop)return <Share drop={drop} again={{label:"Create another drop",act:()=>{setDrop(undefined);setAmount("");setNote("");}}}/>;
   const result=quote(amount,slots);
   // "0." is the start of an amount, so it only counts as a mistake once the field is left.
   const badAmount=!!amount&&!quote(amount,"1")&&(left||!/^0*\.?0*$/.test(amount));
@@ -57,16 +66,18 @@ function Planner({index,lock}:{index:number; lock:(v:boolean)=>void}) {
       {badSlots&&<Problem id="slots-problem">Enter a whole number of recipients.</Problem>}
       <label>{kind.field}<input maxLength={80} value={note} onChange={e=>setNote(e.target.value)}/></label>
       <output>Total · {result?display(result.total)+" "+asset:"—"}</output>
+      <Payer address={address} disabled={busy} change={()=>run("wallet",async c=>{await choose(c);})}/>
       <Submit label={label} disabled={!result||!config.tokens[asset]||!config.vault}
         onClick={()=>run("wallet",async c=>{
           if(!result)return;
           lock(true);
           try {
             const receipt=await c.fund({occasion:index,asset:config.tokens[asset],amount:result.amount,slots:Number(result.slots),
-              expires:BigInt(Math.floor(Date.now()/1000)+kind.days*86400)*1000n,note});
+              expires:BigInt(Math.floor(Date.now()/1000)+kind.days*86400)*1000n,note},await payer(c));
             setDrop({receipt,occasion:index,amount:result.amount,asset,note,days:kind.days});
           } finally {lock(false);}
         })}>Fund &amp; Create Drop</Submit>
+      <small>Your wallet first asks you to sign for the link, once per visit. Then it asks you to pay.</small>
       <div className="sr-only">{status}</div>
       {problem}
     </div>

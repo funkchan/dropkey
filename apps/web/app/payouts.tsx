@@ -1,28 +1,22 @@
 "use client";
 import {useState} from "react";
 import {display} from "../money";
-import {parsePayouts} from "../payouts";
-import {AssetPicker,Copy,Submit,Tx,useAction} from "../lib/ui";
-import {plural,short} from "../lib/format";
+import {parsePayouts,perApproval} from "../payouts";
+import {AssetPicker,Payer,PaymentList,Submit,Tx,useAction,usePayer} from "../lib/ui";
+import {download} from "../lib/csv";
+import {plural} from "../lib/format";
 import {config} from "../lib/config";
 import type {Payment} from "../lib/api";
-
-function download(payments:Payment[],asset:string){
-  const csv=["address,amount,asset,drop,link",...payments.map(p=>[p.to,display(p.amount).replace(/,/g,""),asset,p.id,p.url].join(","))].join("\n");
-  const link=document.createElement("a");
-  link.href=URL.createObjectURL(new Blob([csv+"\n"],{type:"text/csv"}));
-  link.download="dropkey-payout-links.csv";
-  link.click();
-  URL.revokeObjectURL(link.href);
-}
 
 export function Payouts({days,lock}:{days:number;lock:(v:boolean)=>void}){
   const [text,setText]=useState("");
   const [asset,setAsset]=useState(Object.keys(config.tokens)[0]||"XLM");
   const [note,setNote]=useState("");
   const [paid,setPaid]=useState<Payment[]>([]);
+  const [recoverable,setRecoverable]=useState(true);
   const {busy,label,run,status,problem}=useAction();
-  const {rows,problems,total,approvals}=parsePayouts(text);
+  const {address,choose,payer}=usePayer();
+  const {rows,problems,total,approvals}=parsePayouts(text,config.batch?perApproval:1);
   const remaining=rows.filter(row=>!paid.some(p=>p.to===row.to));
   const started=paid.length>0,done=started&&!remaining.length;
 
@@ -31,7 +25,7 @@ export function Payouts({days,lock}:{days:number;lock:(v:boolean)=>void}){
       lock(true);
       try{
         await c.payout({occasion:1,asset:config.tokens[asset],note,expires:BigInt(Math.floor(Date.now()/1000)+days*86400)*1000n},
-          remaining,added=>setPaid(all=>[...all,...added]));
+          await payer(c),remaining,(added,again)=>{setPaid(all=>[...all,...added]);setRecoverable(again);});
       }finally{lock(false);}
     });
   }
@@ -47,6 +41,7 @@ export function Payouts({days,lock}:{days:number;lock:(v:boolean)=>void}){
       <AssetPicker value={asset} onChange={setAsset} disabled={busy||started}/>
       <label>Reference ID<input maxLength={80} disabled={busy||started} value={note} onChange={e=>setNote(e.target.value)}/></label>
       {problems.length>0&&<ul role="alert" className="problem-list">{problems.slice(0,5).map(p=><li key={p}>{p}</li>)}{problems.length>5&&<li>And {problems.length-5} more.</li>}</ul>}
+      {!done&&<Payer address={address} disabled={busy} change={()=>run("wallet",async c=>{await choose(c);})}/>}
       {!done&&<Submit label={label} disabled={!remaining.length||problems.length>0||!config.vault} onClick={fund}>
         {started?"Fund the remaining "+remaining.length:"Fund "+plural(rows.length,"payment")}</Submit>}
       <div className="sr-only">{status}</div>
@@ -56,17 +51,13 @@ export function Payouts({days,lock}:{days:number;lock:(v:boolean)=>void}){
       <h3>{done?"Payouts funded":started?paid.length+" of "+rows.length+" funded":"Preview"}</h3>
       {!rows.length?<p>Add recipients to see who gets what before you fund.</p>:<>
         <output>Total · {display(total)} {asset}</output>
-        <p>{plural(rows.length,"recipient")} · {days} days to claim · {plural(approvals,"wallet approval")}, one per distinct amount</p>
-        <ul className="payments">{rows.map(row=>{
-          const payment=paid.find(p=>p.to===row.to);
-          return <li key={row.to}>
-            <code title={row.to}>{short(row.to)}</code><span className="money">{display(row.amount)} {asset}</span>
-            {payment&&<Copy text={payment.url}>Copy link</Copy>}
-          </li>;
-        })}</ul>
+        <p>{plural(rows.length,"recipient")} · {days} days to claim · {approvals+1} wallet approvals</p>
+        {!done&&<p>First you sign to make the links, then you approve {approvals===1?"one payment for the whole list":approvals+" payments, with up to "+(config.batch?perApproval:1)+" different amounts in each"}.</p>}
+        <PaymentList rows={rows} asset={asset} links={paid}/>
         {started?<>
-          <p>Each link only pays the address beside it. Save them before leaving, because Dropkey cannot show them again.</p>
-          <button onClick={()=>download(paid,asset)}>Download all links (CSV)</button>
+          <p>Each link only pays the address beside it, so send each person their own. {recoverable?"You can get these links again from your dashboard.":"Download them now: this wallet can’t make them again."}</p>
+          <button className={done?"primary":""} onClick={()=>download(paid,asset)}>Download all links (CSV)</button>
+          {done&&<div className="actions"><a className="button" href="/dashboard">View in Dashboard</a><button onClick={()=>{setPaid([]);setText("");setNote("");}}>Create another payout</button></div>}
           {[...new Set(paid.map(p=>p.hash))].map(hash=><Tx key={hash} hash={hash}/>)}
         </>:<p>Each person gets a link that only pays their address. You can take back unclaimed funds after the links expire.</p>}
       </>}

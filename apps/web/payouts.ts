@@ -1,6 +1,8 @@
 import {quote} from "./money.ts";
 
 export const maxRows=100;
+// Each distinct amount is its own drop. Stellar allows 16 KB of events in a transaction, which 25 fit in and 30 do not.
+export const perApproval=25;
 export type Row={to:string;amount:bigint};
 const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -34,7 +36,7 @@ function problem(to:string,amount:string|undefined,columns:number){
   if(!quote(amount,"1"))return "the amount must be positive, with up to 7 decimals.";
 }
 
-export function parsePayouts(text:string){
+export function parsePayouts(text:string,each=perApproval){
   const rows:Row[]=[],problems:string[]=[];
   const seen=new Map<string,number>();
   text.replace(/^\uFEFF/,"").split(/\r\n?|\n/).forEach((line,i)=>{
@@ -49,5 +51,5 @@ export function parsePayouts(text:string){
     rows.push({to,amount:quote(amount,"1")!.amount});
   });
   if(rows.length>maxRows)problems.push("Up to "+maxRows+" recipients at a time. This list has "+rows.length+".");
-  return {rows,problems,total:rows.reduce((sum,row)=>sum+row.amount,0n),approvals:new Set(rows.map(row=>row.amount)).size};
+  return {rows,problems,total:rows.reduce((sum,row)=>sum+row.amount,0n),approvals:Math.ceil(new Set(rows.map(row=>row.amount)).size/each)};
 }
