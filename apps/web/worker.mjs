@@ -1,4 +1,4 @@
-// Worker entry: the OpenNext app plus the relay limiter.
+// Worker entry: the OpenNext app, the relay limiter and a header that keeps Cloudflare from editing pages.
 import {DurableObject} from "cloudflare:workers";
 import app from "./.open-next/worker.js";
 import {admit} from "./lib/relay-limit.ts";
@@ -16,4 +16,15 @@ export class RelayLimiter extends DurableObject{
   // Visitor addresses are kept for a minute after the last request, then removed.
   alarm(){this.ctx.storage.kv.delete("hits");}
 }
-export default app;
+
+// Cloudflare adds its analytics script to HTML unless the response says no-transform. Next sets its
+// own Cache-Control on error pages, so this is done here for every HTML response.
+export default {
+  async fetch(request,env,context){
+    const response=await app.fetch(request,env,context);
+    if(!response.headers.get("content-type")?.startsWith("text/html"))return response;
+    const page=new Response(response.body,response);
+    page.headers.append("Cache-Control","no-transform");
+    return page;
+  }
+};

@@ -71,7 +71,9 @@ export function connect(config:Config):Chain {
       if(!wasm||!verifier)throw Error("Passkey contracts are not configured.");
       if(location.origin!==origin)throw Error("Passkeys only work on "+origin+". Open Dropkey there.");
       kit??=new SmartAccountKit({rpcUrl:url,rpId:new URL(origin).hostname,allowedOrigins:[origin],networkPassphrase:network,accountWasmHash:wasm,
-        webauthnVerifierAddress:verifier,storage,relayerUrl:relay});
+        webauthnVerifierAddress:verifier,storage,relayerUrl:relay,
+        // The default indexer is a third party that would receive passkey IDs. The page policy blocks it too.
+        indexerUrl:false});
       let session;
       try{session=await kit.connectWallet(mode==="connect"?{prompt:true}:{});}
       catch(e){

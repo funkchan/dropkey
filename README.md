@@ -57,6 +57,8 @@ npm run deploy
 
 The relay only sponsors Dropkey calls from verified passkey accounts, only from the app's own origin. It allows 30 requests a minute per visitor and 60 in total. A Durable Object keeps both counts, so they hold across Worker instances and locations.
 
+A link's private key stays in the part of the URL after `#`, which browsers never send. Pages run only Dropkey's own scripts, connect only to Stellar testnet and the relay, and send no referrer. [`apps/web/lib/page-policy.ts`](apps/web/lib/page-policy.ts) holds that policy. HTML is also marked `no-transform`, so Cloudflare does not add its analytics script.
+
 ## What is unfinished
 
 - This is a testnet project and has not been audited.
