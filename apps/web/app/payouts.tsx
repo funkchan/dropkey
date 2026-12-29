@@ -2,12 +2,10 @@
 import {useState} from "react";
 import {display} from "../money";
 import {parsePayouts} from "../payouts";
-import {AssetPicker,Tx,useAction} from "../lib/ui";
+import {AssetPicker,Copy,Submit,Tx,useAction} from "../lib/ui";
+import {plural,short} from "../lib/format";
 import {config} from "../lib/config";
 import type {Payment} from "../lib/api";
-
-const short=(address:string)=>address.slice(0,6)+"…"+address.slice(-6);
-const plural=(n:number,word:string)=>n+" "+word+(n===1?"":"s");
 
 function download(payments:Payment[],asset:string){
   const csv=["address,amount,asset,drop,link",...payments.map(p=>[p.to,display(p.amount).replace(/,/g,""),asset,p.id,p.url].join(","))].join("\n");
@@ -23,13 +21,13 @@ export function Payouts({days,lock}:{days:number;lock:(v:boolean)=>void}){
   const [asset,setAsset]=useState(Object.keys(config.tokens)[0]||"XLM");
   const [note,setNote]=useState("");
   const [paid,setPaid]=useState<Payment[]>([]);
-  const {busy,run,notice}=useAction();
+  const {busy,label,run,status,problem}=useAction();
   const {rows,problems,total,approvals}=parsePayouts(text);
   const remaining=rows.filter(row=>!paid.some(p=>p.to===row.to));
   const started=paid.length>0,done=started&&!remaining.length;
 
   function fund(){
-    void run(async c=>{
+    void run("wallet",async c=>{
       lock(true);
       try{
         await c.payout({occasion:1,asset:config.tokens[asset],note,expires:BigInt(Math.floor(Date.now()/1000)+days*86400)*1000n},
@@ -48,10 +46,11 @@ export function Payouts({days,lock}:{days:number;lock:(v:boolean)=>void}){
       }}/></label>
       <AssetPicker value={asset} onChange={setAsset} disabled={busy||started}/>
       <label>Reference ID<input maxLength={80} disabled={busy||started} value={note} onChange={e=>setNote(e.target.value)}/></label>
-      {problems.length>0&&<ul role="alert">{problems.slice(0,5).map(p=><li key={p}>{p}</li>)}{problems.length>5&&<li>And {problems.length-5} more.</li>}</ul>}
-      {!done&&<button className="primary" disabled={busy||!remaining.length||problems.length>0||!config.vault} onClick={fund}>
-        {started?"Fund the remaining "+remaining.length:"Fund "+plural(rows.length,"payment")}</button>}
-      {notice}
+      {problems.length>0&&<ul role="alert" className="problem-list">{problems.slice(0,5).map(p=><li key={p}>{p}</li>)}{problems.length>5&&<li>And {problems.length-5} more.</li>}</ul>}
+      {!done&&<Submit label={label} disabled={!remaining.length||problems.length>0||!config.vault} onClick={fund}>
+        {started?"Fund the remaining "+remaining.length:"Fund "+plural(rows.length,"payment")}</Submit>}
+      <div className="sr-only">{status}</div>
+      {problem}
     </div>
     <div className="panel grid gap-3 content-start min-w-0">
       <h3>{done?"Payouts funded":started?paid.length+" of "+rows.length+" funded":"Preview"}</h3>
@@ -61,8 +60,8 @@ export function Payouts({days,lock}:{days:number;lock:(v:boolean)=>void}){
         <ul className="payments">{rows.map(row=>{
           const payment=paid.find(p=>p.to===row.to);
           return <li key={row.to}>
-            <code title={row.to}>{short(row.to)}</code><span>{display(row.amount)} {asset}</span>
-            {payment&&<button onClick={()=>navigator.clipboard.writeText(payment.url)}>Copy link</button>}
+            <code title={row.to}>{short(row.to)}</code><span className="money">{display(row.amount)} {asset}</span>
+            {payment&&<Copy text={payment.url}>Copy link</Copy>}
           </li>;
         })}</ul>
         {started?<>

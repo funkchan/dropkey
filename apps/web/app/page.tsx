@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { display, quote } from "../money";
 
-import {AssetPicker, Header, Share, useAction} from "../lib/ui";
+import {AssetPicker, DropCard, Header, Icon, Perks, Problem, Share, Submit, useAction, type Funded} from "../lib/ui";
 import {Payouts} from "./payouts";
 import {config} from "../lib/config";
-import type {Receipt} from "../lib/api";
+import {timeLeft} from "../lib/format";
 
 const kinds = [
   { name:"Cash Link", icon:"cash-envelope", days:7, slots:"1", field:"Personal note" },
@@ -20,54 +20,62 @@ export default function Home() {
   const [locked,lock]=useState(false);
   return <main className="mx-auto max-w-5xl px-5 py-7">
     <Header/>
-    <h1 className="text-4xl md:text-5xl font-bold tracking-tight my-9">Send money by link.<br/><span>Claimed in one tap.</span></h1>
+    <h1 className="text-4xl md:text-5xl font-bold tracking-tight my-9">Send money by link.<br/><span className="accent">Claimed in one tap.</span></h1>
     <section aria-label="Occasion" className="grid grid-cols-2 gap-3">
-      {kinds.map((k,i)=><button key={k.name} disabled={locked} aria-pressed={i===index} onClick={()=>select(i)}>
+      {kinds.map((k,i)=><button className="occasion" key={k.name} disabled={locked} aria-pressed={i===index} onClick={()=>select(i)}>
         <img width="36" alt="" src={`/brand/icons/${k.icon}.svg`}/>
         <div>{k.name}<small>{k.days} days · {i===0?"Single recipient":i===1?"Recipient list":i===2?"First come":"Private reward"}</small></div>
       </button>)}
     </section>
     {index===1?<Payouts days={kinds[1].days} lock={lock}/>:<Planner key={index} index={index} lock={lock}/>}
-    <small className="mt-6">Roadmap · Blend v2.1 yield on unclaimed funds · ML-DSA-65 clawback lock</small>
   </main>;
 }
 
 function Planner({index,lock}:{index:number; lock:(v:boolean)=>void}) {
   const kind=kinds[index];
   const [amount,setAmount]=useState("");
+  const [left,leave]=useState(false);
   const [slots,setSlots]=useState(kind.slots);
   const [asset,setAsset]=useState(Object.keys(config.tokens)[0]||"XLM");
   const [note,setNote]=useState("");
-  const [receipt,setReceipt]=useState<Receipt>();
-  const {busy,run,notice}=useAction();
-  if(receipt)return <Share receipt={receipt}/>;
+  const [drop,setDrop]=useState<Funded>();
+  const {label,run,status,problem}=useAction();
+  if(drop)return <Share drop={drop}/>;
   const result=quote(amount,slots);
+  // "0." is the start of an amount, so it only counts as a mistake once the field is left.
+  const badAmount=!!amount&&!quote(amount,"1")&&(left||!/^0*\.?0*$/.test(amount));
+  const badSlots=!quote("1",slots);
   return <section className="grid md:grid-cols-2 gap-5 mt-6">
-    <div className="panel grid gap-4">
+    <div className="panel grid gap-4 content-start">
       <div className="flex gap-3">
-        <label className="flex-1 min-w-0">Amount per recipient<input inputMode="decimal" placeholder="0.00" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+        <label className="flex-1 min-w-0">Amount per recipient<input inputMode="decimal" placeholder="0.00" value={amount} aria-invalid={badAmount} aria-describedby={badAmount?"amount-problem":undefined}
+          onBlur={()=>leave(true)} onChange={e=>{leave(false);setAmount(e.target.value);}}/></label>
         <AssetPicker value={asset} onChange={setAsset}/>
       </div>
-      {index!==0 && <label>Recipients<input inputMode="numeric" value={slots} onChange={e=>setSlots(e.target.value)}/></label>}
+      {badAmount&&<Problem id="amount-problem">Enter a positive amount with up to 7 decimals.</Problem>}
+      {index!==0 && <label>Recipients<input inputMode="numeric" value={slots} aria-invalid={badSlots} aria-describedby={badSlots?"slots-problem":undefined} onChange={e=>setSlots(e.target.value)}/></label>}
+      {badSlots&&<Problem id="slots-problem">Enter a whole number of recipients.</Problem>}
       <label>{kind.field}<input maxLength={80} value={note} onChange={e=>setNote(e.target.value)}/></label>
-      <output>{result ? "Total · "+display(result.total)+" "+asset : "Enter a positive amount (up to 7 decimals) and a valid recipient count."}</output>
-      <button className="primary" disabled={!result||busy||!config.tokens[asset]||!config.vault}
-        onClick={()=>run(async c=>{
+      <output>Total · {result?display(result.total)+" "+asset:"—"}</output>
+      <Submit label={label} disabled={!result||!config.tokens[asset]||!config.vault}
+        onClick={()=>run("wallet",async c=>{
           if(!result)return;
           lock(true);
-          try {setReceipt(await c.fund({occasion:index,asset:config.tokens[asset],amount:result.amount,slots:Number(result.slots),
-            expires:BigInt(Math.floor(Date.now()/1000)+kind.days*86400)*1000n,note}));} finally {lock(false);}
-        })}>Fund &amp; Create Drop</button>
-      {notice}
+          try {
+            const receipt=await c.fund({occasion:index,asset:config.tokens[asset],amount:result.amount,slots:Number(result.slots),
+              expires:BigInt(Math.floor(Date.now()/1000)+kind.days*86400)*1000n,note});
+            setDrop({receipt,occasion:index,amount:result.amount,asset,note,days:kind.days});
+          } finally {lock(false);}
+        })}>Fund &amp; Create Drop</Submit>
+      <div className="sr-only">{status}</div>
+      {problem}
     </div>
-    <div className="text-center self-center">
+    <div className="preview">
       <small>RECIPIENT PREVIEW</small>
-      <article data-kind={index}>
-        <strong>{kind.name}</strong>
-        <h2>{result?display(result.amount):"—"} {asset}</h2>
-        <p>{note}</p>
-        <p>{kind.days} days · Private link</p>
-      </article>
+      <DropCard occasion={index} amount={result?display(result.amount):"—"} asset={asset} note={note} corner={timeLeft(kind.days*86400000)} left={result&&result.slots>1n?slots+" of "+slots+" left":undefined}>
+        <Perks/>
+        <div className="button primary" aria-hidden="true"><Icon name="passkey"/>Claim with Passkey</div>
+      </DropCard>
       <small>{config.vault?"Your note travels in the private link. Only its hash goes on-chain.":"Testnet deployment not configured."}</small>
     </div>
   </section>;

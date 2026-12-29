@@ -21,10 +21,15 @@ export function validAddress(text:string){
   return bytes[33]===(crc&255)&&bytes[34]===crc>>8;
 }
 
-function problem(to:string,amount:string|undefined,columns:number){
+export function addressProblem(to:string){
   if(/^S[A-Z2-7]{55}$/.test(to))return "this is a secret key. Remove it and use the public address.";
   if(/^M[A-Z2-7]{68}$/.test(to))return "muxed addresses are not supported. Use the G address.";
   if(!validAddress(to))return "the address is not a valid Stellar address.";
+}
+
+function problem(to:string,amount:string|undefined,columns:number){
+  const wrong=addressProblem(to);
+  if(wrong)return wrong;
   if(columns!==2||!amount)return "use one address and one amount, without thousands separators.";
   if(!quote(amount,"1"))return "the amount must be positive, with up to 7 decimals.";
 }
