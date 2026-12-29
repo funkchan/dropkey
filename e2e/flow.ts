@@ -1,0 +1,112 @@
+// Full lifecycle in Chromium against the deployed testnet vault. Every transaction is real.
+import {writeFileSync} from "node:fs";
+import {Keypair,addr,expert,read,server} from "../integrations/chain.ts";
+import {authenticator,base,buy,check,decode,issues,launch,open,redact,shoot,shots,vaultId} from "./harness.ts";
+
+const {vault,tokens}=vaultId;
+const asset=process.env.ASSET||"XLM";
+const token=tokens[asset];
+const prefix=asset==="XLM"?"":asset.toLowerCase()+"-";
+const creator=Keypair.random();
+await server.requestAirdrop(creator.publicKey());
+if(asset!=="XLM")await buy(creator,asset,"5");
+const browser=await launch();
+const results:Record<string,unknown>={vault,creator:creator.publicKey()};
+try{
+  console.log("Planner and funding");
+  const maker=await open(browser,{wallet:{key:creator}});
+  const p=maker.page;
+  await p.goto(base,{waitUntil:"networkidle"});
+  await p.getByLabel("Amount per recipient").fill("2.5");
+  await p.getByLabel("Asset").selectOption(asset);
+  await p.getByLabel("Personal note").fill("Lunch is on me");
+  await p.getByRole("button",{name:/Fund/}).click();
+  const option=p.getByText("Varial",{exact:true}).first();
+  await option.waitFor({timeout:20000});
+  await shoot(p,prefix+"02-planner-wallet-picker");
+  await option.click();
+  await p.getByText("Waiting for confirmation…").waitFor({timeout:5000}).catch(()=>{});
+  await shoot(p,prefix+"03-planner-funding");
+  await p.getByText("Drop funded").waitFor({timeout:90000});
+  const link=await p.locator('a[href*="/claim/"]').first().getAttribute("href")??"";
+  const qr=await p.locator('img[src^="data:"]').getAttribute("src")??"";
+  check(/\/claim\/\d+#S[A-Z2-7]{55}\.Lunch%20is%20on%20me$/.test(link),"claim link has a drop id, private key and note in the fragment");
+  check(decode(qr)===link,"QR decodes to the same claim link");
+  await p.getByRole("button",{name:/Copy/}).click();
+  check(await p.evaluate(()=>navigator.clipboard.readText())===link,"copy button copies the link");
+  const createHash=(await p.locator('a[href*="stellar.expert"]').first().getAttribute("href")??"").split("/").pop()!;
+  await redact(p,link);
+  await shoot(p,prefix+"04-share-success");
+  const id=BigInt(link.match(/claim\/(\d+)/)![1]);
+
+  console.log("Claim with passkey");
+  const taker=await open(browser);
+  const q=taker.page;
+  const device=await authenticator(taker.context,q);
+  const relayed:string[]=[];
+  q.on("response",async r=>{
+    if(r.url().endsWith("/api/channels")&&r.request().method()==="POST")relayed.push(r.status()+" "+await r.text().catch(()=>""));
+  });
+  await q.goto(link,{waitUntil:"networkidle"});
+  const claim=q.getByRole("button",{name:/^Claim .*Passkey/});
+  await claim.waitFor({timeout:30000});
+  check(await q.getByText("Lunch is on me").isVisible(),"recipient sees the sender's note");
+  await shoot(q,prefix+"10-claim-ready-cash");
+  await claim.click();
+  await q.waitForTimeout(600);
+  await shoot(q,prefix+"11-claim-confirming");
+  await q.getByRole("heading",{name:"2.50 "+asset+" claimed"}).waitFor({timeout:120000});
+  await shoot(q,prefix+"12-claim-receipt");
+  const receipt=await q.locator('a[href*="stellar.expert"]').first().getAttribute("href")??"";
+  const claimHash=receipt.split("/").pop()!;
+  check(receipt===expert(claimHash),"receipt links to Stellar Expert testnet");
+  check((await device.credentials()).length===1,"one resident passkey registered");
+  check(relayed.length===2&&relayed.every(r=>r.startsWith("200")),"wallet deploy and claim both went through /api/channels: "+relayed.map(r=>r.slice(0,3)));
+  check(!q.url().includes("#"),"secret fragment removed from the address bar");
+
+  console.log("On-chain verification");
+  const tx=await server.getTransaction(claimHash);
+  if(tx.status!=="SUCCESS")throw Error("Claim is "+tx.status);
+  const horizon=await (await fetch("https://horizon-testnet.stellar.org/transactions/"+claimHash)).json();
+  const events=await server.getEvents({startLedger:tx.ledger,limit:50,filters:[{type:"contract",contractIds:[vault]}]});
+  const {scValToNative}=await import("../integrations/chain.ts");
+  const event=events.events.find(e=>e.txHash===claimHash)!;
+  const claimant=String(scValToNative(event.topic[2]));
+  const balance=await read(token,"balance",addr(claimant));
+  results.claim={id:String(id),createHash,claimHash,claimant,source:horizon.source_account,feeAccount:horizon.fee_account,
+    feeCharged:horizon.fee_charged,balance:String(balance),ledger:tx.ledger};
+  console.log(results.claim);
+  check(claimant.startsWith("C"),"claimant is a passkey smart account");
+  check(horizon.fee_account!==claimant&&horizon.fee_account!==creator.publicKey(),"fee paid by a third-party account, not claimer or creator");
+  check(balance===25000000n,"claimer received exactly 2.5 "+asset+" with nothing deducted");
+  const expertPage=await fetch(receipt);
+  check(expertPage.ok,"Stellar Expert receipt responds "+expertPage.status);
+
+  console.log("Vault");
+  await q.goto(base+"/vault",{waitUntil:"networkidle"});
+  await q.getByText(claimant).waitFor({timeout:30000});
+  await q.getByText(/Recent claims/).waitFor();
+  await q.waitForTimeout(2500);
+  await shoot(q,prefix+"21-vault-signed-in");
+  await q.getByLabel("Asset").selectOption(asset);
+  await q.getByLabel("Amount").fill("1");
+  await q.getByLabel("Stellar destination").fill(creator.publicKey());
+  await q.getByRole("button",{name:/Send/}).click();
+  await q.locator('#redrop a[href*="stellar.expert"]').waitFor({timeout:90000});
+  await shoot(q,prefix+"22-vault-sent");
+  check(await read(token,"balance",addr(claimant))===15000000n,"sponsored send moved exactly 1 "+asset);
+  await q.getByLabel("Amount").fill("0.5");
+  await q.getByRole("button",{name:/Re-Drop/}).click();
+  await q.getByText("Drop funded").waitFor({timeout:90000});
+  const relink=await q.locator('a[href*="/claim/"]').first().getAttribute("href")??"";
+  await redact(q,relink);
+  await shoot(q,prefix+"23-vault-redropped");
+  check(await read(token,"balance",addr(claimant))===10000000n,"sponsored re-drop escrowed exactly 0.5 "+asset);
+}catch(e){
+  check(false,"flow completed: "+(e as Error).message.split("\n")[0]);
+  for(const [i,page] of browser.contexts().flatMap(c=>c.pages()).entries())
+    console.log("page",i,await page.locator("body").innerText().then(t=>t.replace(/S[A-Z2-7]{55}/g,"[secret]").slice(0,700)).catch(()=>""));
+}finally{await browser.close();}
+writeFileSync(new URL("./"+prefix+"flow-result.json",import.meta.url),JSON.stringify({results,issues,shots},null,2));
+console.log("issues",issues);
+process.exitCode=issues.some(i=>i.startsWith("FAILED"))?1:0;

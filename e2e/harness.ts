@@ -1,0 +1,118 @@
+import {chromium,type Browser,type BrowserContext,type Page} from "playwright";
+import {mkdirSync,readFileSync} from "node:fs";
+import {createRequire} from "node:module";
+import {Keypair,TransactionBuilder,network,read} from "../integrations/chain.ts";
+
+export const base=process.env.BASE_URL||"http://localhost:3001";
+export const out=new URL("../docs/screenshots/",import.meta.url).pathname;
+mkdirSync(out,{recursive:true});
+const jsQR=createRequire(import.meta.url)("jsqr");
+const {PNG}=createRequire(import.meta.url)("pngjs");
+const QRCode=createRequire(new URL("../integrations/package.json",import.meta.url))("qrcode");
+
+export const issues:string[]=[];
+export const note=(kind:string,text:string)=>{
+  const line=kind+": "+text.replace(/#S[A-Z2-7]{55}/g,"#[secret]");
+  if(!issues.includes(line)){issues.push(line);console.log("  !",line);}
+};
+export function check(ok:unknown,label:string){
+  console.log(ok?"  ✓":"  ✗",label);
+  if(!ok)note("FAILED",label);
+}
+
+export const launch=()=>chromium.launch();
+
+// Every page reports console errors, uncaught exceptions and failed same-origin requests.
+export async function open(browser:Browser,options:{wallet?:{key:Keypair;reject?:boolean}}={}){
+  const context=await browser.newContext({viewport:{width:1440,height:900},permissions:["clipboard-read","clipboard-write"]});
+  if(options.wallet)await installWallet(context,options.wallet);
+  const page=await context.newPage();
+  page.on("pageerror",e=>note("pageerror",new URL(page.url()).pathname+" "+e.message));
+  page.on("console",m=>{if(m.type()==="error")note("console",new URL(page.url()).pathname+" "+m.text()+" "+(m.location().url||""));});
+  page.on("dialog",d=>void d.accept());
+  return {context,page};
+}
+
+// Stand-in for the wallet browser extension. It answers the extension's window messages.
+// The throwaway testnet key stays in this Node process and signs real transactions.
+async function installWallet(context:BrowserContext,wallet:{key:Keypair;reject?:boolean}){
+  await context.exposeFunction("e2eSign",(xdr:string)=>{
+    if(wallet.reject)return null;
+    const tx=TransactionBuilder.fromXdr(xdr,network);
+    tx.sign(wallet.key);
+    return tx.toXdr();
+  });
+  await context.addInitScript(({address,passphrase})=>{
+    window.addEventListener("message",async event=>{
+      const request=event.data;
+      if(event.source!==window||request?.source!=="FREIGHTER_EXTERNAL_MSG_REQUEST")return;
+      const reply:Record<string,unknown>={isConnected:true,isAllowed:true,publicKey:address,
+        networkDetails:{network:"TESTNET",networkName:"Test Net",networkUrl:"https://horizon-testnet.stellar.org",networkPassphrase:passphrase}};
+      if(request.type==="SUBMIT_TRANSACTION"){
+        const signed=await (window as unknown as {e2eSign(x:string):Promise<string|null>}).e2eSign(request.transactionXdr);
+        if(signed)Object.assign(reply,{signedTransaction:signed,signerAddress:address});
+        else reply.apiError={code:-4,message:"The user rejected this request."};
+      }
+      window.postMessage({source:"FREIGHTER_EXTERNAL_MSG_RESPONSE",messagedId:request.messageId,...reply},location.origin);
+    });
+  },{address:wallet.key.publicKey(),passphrase:network});
+}
+
+export async function authenticator(context:BrowserContext,page:Page){
+  const cdp=await context.newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  const {authenticatorId}=await cdp.send("WebAuthn.addVirtualAuthenticator",{options:{
+    protocol:"ctap2",transport:"internal",hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true
+  }});
+  return {
+    verify:(isUserVerified:boolean)=>cdp.send("WebAuthn.setUserVerified",{authenticatorId,isUserVerified}),
+    credentials:async()=>(await cdp.send("WebAuthn.getCredentials",{authenticatorId})).credentials
+  };
+}
+
+const sizes={mobile:{width:390,height:844},desktop:{width:1440,height:900}};
+export const shots:string[]=[];
+export async function shoot(page:Page,name:string){
+  for(const [label,size] of Object.entries(sizes)){
+    await page.setViewportSize(size);
+    await page.waitForTimeout(450);
+    const extra=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
+    if(extra>0)note("overflow",name+" "+label+" by "+extra+"px");
+    const broken=await page.evaluate(()=>[...document.images].filter(i=>i.complete&&!i.naturalWidth).map(i=>i.src));
+    for(const src of broken)note("broken image",name+" "+src);
+    const file=name+"-"+label+".png";
+    await page.screenshot({path:out+file,fullPage:true});
+    shots.push(file);
+  }
+}
+
+export function decode(dataUrl:string):string|undefined{
+  const png=PNG.sync.read(Buffer.from(dataUrl.split(",")[1],"base64"));
+  return jsQR(new Uint8ClampedArray(png.data),png.width,png.height)?.data;
+}
+
+// The fragment is a bearer secret. Screenshots get a redacted link and a QR without it.
+export async function redact(page:Page,link:string){
+  const safe=link.split("#")[0]+"#private-key-redacted";
+  const qr=await QRCode.toDataURL(safe,{width:256,margin:4});
+  await page.evaluate(({link,safe,qr})=>{
+    for(const a of document.querySelectorAll("a"))if(a.href===link){a.href=safe;if(a.textContent?.includes("#"))a.textContent=safe;}
+    for(const i of document.querySelectorAll("img"))if(i.src.startsWith("data:"))i.src=qr;
+  },{link,safe,qr});
+}
+
+export const vaultId=JSON.parse(readFileSync(new URL("../deployments/testnet.json",import.meta.url),"utf8"));
+
+// Buys testnet stablecoins on the Stellar order book, so no faucet or captcha is needed.
+export async function buy(key:Keypair,code:string,amount:string){
+  const {Asset,Horizon,Operation}=await import(import.meta.resolve("../integrations/node_modules/@stellar/stellar-sdk/lib/esm/index.js"));
+  const horizon=new Horizon.Server("https://horizon-testnet.stellar.org");
+  const [,issuer]=String(await read(vaultId.tokens[code],"name")).split(":");
+  const wanted=new Asset(code,issuer);
+  const tx=new TransactionBuilder(await horizon.loadAccount(key.publicKey()),{fee:"10000",networkPassphrase:network})
+    .addOperation(Operation.changeTrust({asset:wanted}))
+    .addOperation(Operation.pathPaymentStrictReceive({sendAsset:Asset.native(),sendMax:"500",destination:key.publicKey(),destAsset:wanted,destAmount:amount,path:[]}))
+    .setTimeout(60).build();
+  tx.sign(key);
+  await horizon.submitTransaction(tx);
+}

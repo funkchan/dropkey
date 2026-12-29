@@ -1,0 +1,15 @@
+{
+  "name": "dropkey-e2e",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "flow": "node --experimental-strip-types flow.ts",
+    "states": "node --experimental-strip-types states.ts"
+  },
+  "devDependencies": {
+    "@types/pngjs": "6.0.5",
+    "jsqr": "1.4.0",
+    "playwright": "1.66.1",
+    "pngjs": "7.0.0"
+  }
+}
