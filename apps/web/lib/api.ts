@@ -1,5 +1,5 @@
 export type Config = {
-  vault:string; tokens: Record<string,string>; wasm:string; verifier:string;
+  vault:string; tokens: Record<string,string>; wasm:string; verifier:string; appUrl:string;
 };
 export type DropState = {
   id:bigint; creator:string; remaining:number; units:bigint; status:string[];

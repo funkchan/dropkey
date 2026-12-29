@@ -38,5 +38,5 @@ try {
   console.warn("Wallet binaries could not be verified. Passkeys disabled. Check the current upstream manifests.");
 }
 const lines=["DROP_VAULT","XLM","USDC","EURC","ACCOUNT_WASM","WEBAUTHN_VERIFIER"].map(k=>"NEXT_PUBLIC_"+k+"="+(vars[k]||""));
-writeFileSync(".env.example",lines.join("\n")+"\nCHANNELS_API_KEY=\n");
+writeFileSync(".env.example",lines.join("\n")+"\n# Leave blank on localhost. Every other host needs its public origin here.\nNEXT_PUBLIC_APP_URL=\nCHANNELS_API_KEY=\n");
 console.log(vault,expert(receipt.hash));

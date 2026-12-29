@@ -3,6 +3,7 @@ import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
 import { SmartAccountKit, IndexedDBStorage } from "smart-account-kit";
 import QRCode from "qrcode";
 import type { Chain, Config, DropState } from "../apps/web/lib/api.ts";
+import {appOrigin} from "../apps/web/lib/origin.ts";
 import { Keypair, TransactionBuilder, addr, claimArgs, confirmed, createArgs, empty,
   i128, matches, network, prepared, read, server, simulate, submit, u32, u64, url, xdr, scValToNative } from "./chain.ts";
 
@@ -13,7 +14,8 @@ const calls=(node:xdr.SorobanAuthorizedInvocation):number=>node.subInvocations.r
 export function connect(config:Config):Chain {
   const {vault,tokens,wasm,verifier}=config;
   let kit:SmartAccountKit|undefined;
-  const relay=location.origin+"/api/channels";
+  const origin=appOrigin(config.appUrl,location.href);
+  const relay=origin+"/api/channels";
   async function signed(owner:string,method:string,args:xdr.ScVal[]){
     const tx=await prepared(owner,vault,method,args);
     const {signedTxXdr}=await wallets.signTransaction(tx.toXdr(),{networkPassphrase:network,address:owner});
@@ -45,7 +47,8 @@ export function connect(config:Config):Chain {
     },
     async passkey(mode){
       if(!wasm||!verifier)throw Error("Passkey contracts are not configured.");
-      kit??=new SmartAccountKit({rpcUrl:url,rpId:location.hostname,allowedOrigins:[location.origin],networkPassphrase:network,accountWasmHash:wasm,
+      if(location.origin!==origin)throw Error("Passkeys only work on "+origin+". Open Dropkey there.");
+      kit??=new SmartAccountKit({rpcUrl:url,rpId:new URL(origin).hostname,allowedOrigins:[origin],networkPassphrase:network,accountWasmHash:wasm,
         webauthnVerifierAddress:verifier,storage:new IndexedDBStorage(),relayerUrl:relay});
       const session=await kit.connectWallet(mode==="connect"?{prompt:true}:{});
       if(session)return session.contractId;
@@ -62,7 +65,7 @@ export function connect(config:Config):Chain {
       const receipt=account?await sponsored(vault,"create",args):await signed(creator,"create",args);
       if(typeof receipt.value!=="bigint")throw Error("No drop ID returned. Check "+receipt.hash);
       // The fragment never reaches a server. It carries the key and the note, which only exists on-chain as a hash.
-      const link=location.origin+"/claim/"+receipt.value+"#"+key.secret()+(draft.note?"."+encodeURIComponent(draft.note):"");
+      const link=origin+"/claim/"+receipt.value+"#"+key.secret()+(draft.note?"."+encodeURIComponent(draft.note):"");
       return {url:link,hash:receipt.hash,qr:await QRCode.toDataURL(link,{width:256,margin:4})};
     },
     get,
