@@ -19,5 +19,10 @@
     "@types/qrcode": "^1.5.5",
     "esbuild": "^0.28.1",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "axios": "^1.23.0",
+    "es-toolkit": "^1.54.0",
+    "zod": "^4.6.7"
   }
 }
