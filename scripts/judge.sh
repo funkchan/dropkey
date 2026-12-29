@@ -14,6 +14,7 @@ npm test
 npm run typecheck -w apps/web
 cargo test --workspace
 npm run stellar
+npm test --prefix integrations
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 rustc --edition=2021 --test contracts/drop_vault/src/math.rs -o "$tmp/math"

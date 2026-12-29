@@ -4,6 +4,7 @@ import { SmartAccountKit, IndexedDBStorage } from "smart-account-kit";
 import QRCode from "qrcode";
 import type { Chain, Config, DropState } from "../apps/web/lib/api.ts";
 import {appOrigin} from "../apps/web/lib/origin.ts";
+import {openAccount,resume,unfinished} from "./account.ts";
 import { Keypair, TransactionBuilder, addr, claimArgs, confirmed, createArgs, empty,
   i128, matches, network, prepared, read, server, simulate, submit, u32, u64, url, xdr, scValToNative } from "./chain.ts";
 
@@ -16,6 +17,13 @@ export function connect(config:Config):Chain {
   let kit:SmartAccountKit|undefined;
   const origin=appOrigin(config.appUrl,location.href);
   const relay=origin+"/api/channels";
+  const storage=new IndexedDBStorage();
+  // A new account emits events when it is created, which gives its creation transaction.
+  async function birth(contract:string){
+    const {sequence}=await server.getLatestLedger();
+    const {events}=await server.getEvents({startLedger:Math.max(1,sequence-10000),limit:1,filters:[{type:"contract",contractIds:[contract]}]});
+    return events[0]&&{hash:events[0].txHash,ledger:events[0].ledger};
+  }
   async function signed(owner:string,method:string,args:xdr.ScVal[]){
     const tx=await prepared(owner,vault,method,args);
     const {signedTxXdr}=await wallets.signTransaction(tx.toXdr(),{networkPassphrase:network,address:owner});
@@ -49,14 +57,18 @@ export function connect(config:Config):Chain {
       if(!wasm||!verifier)throw Error("Passkey contracts are not configured.");
       if(location.origin!==origin)throw Error("Passkeys only work on "+origin+". Open Dropkey there.");
       kit??=new SmartAccountKit({rpcUrl:url,rpId:new URL(origin).hostname,allowedOrigins:[origin],networkPassphrase:network,accountWasmHash:wasm,
-        webauthnVerifierAddress:verifier,storage:new IndexedDBStorage(),relayerUrl:relay});
-      const session=await kit.connectWallet(mode==="connect"?{prompt:true}:{});
+        webauthnVerifierAddress:verifier,storage,relayerUrl:relay});
+      let session;
+      try{session=await kit.connectWallet(mode==="connect"?{prompt:true}:{});}
+      catch(e){
+        // The chosen passkey belongs to an account whose setup never finished.
+        const pending=/not found on-chain/.test(String(e))&&await unfinished(kit);
+        if(!pending)throw e;
+        return resume(kit,storage,pending,birth);
+      }
       if(session)return session.contractId;
       if(mode!=="new")throw Error("No saved passkey session. Connect your existing passkey.");
-      const created=await kit.createWallet("Dropkey","Dropkey Testnet",{autoSubmit:true});
-      if(!created.contractId||!created.submitResult?.success)throw Error("Your passkey account could not be set up on Stellar. Try again in a minute.");
-      await confirmed(created.submitResult.hash);
-      return created.contractId;
+      return openAccount(kit,storage,birth);
     },
     async fund(draft,account){
       const creator=account||await this.wallet();

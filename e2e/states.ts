@@ -39,12 +39,17 @@ try{
     await capture(page,"01-planner-empty");
     await page.getByLabel("Amount per recipient").fill("12.345678901");
     await capture(page,"01-planner-invalid-amount");
-    for(const [i,[name,label]] of ([["cash","Cash Link"],["payouts","Payouts & Refunds"],["giveaway","Giveaway / Drop"],["bounty","Bounty / Reward"]]).entries()){
+    for(const [name,label,amount,text] of [["cash","Cash Link","25","Lunch is on me"],["giveaway","Giveaway / Drop","5","Launch week giveaway"],["bounty","Bounty / Reward","250","Fix the login bug"]]){
       await page.getByRole("button",{name:label}).click();
-      await page.getByLabel("Amount per recipient").fill(["25","120.5","5","250"][i]);
-      await page.locator("input[maxlength]").fill(["Lunch is on me","INV-2026-0412","Launch week giveaway","Fix the login bug"][i]);
+      await page.getByLabel("Amount per recipient").fill(amount);
+      await page.locator("input[maxlength]").fill(text);
       await capture(page,"01-planner-filled-"+name);
     }
+    await page.getByRole("button",{name:"Payouts & Refunds"}).click();
+    await capture(page,"06-payouts-empty");
+    await page.getByLabel(/one per line/).fill(["GNOTANADDRESS, 5",key.publicKey()+", 0",poor.publicKey()+", 12",poor.publicKey()+", 3"].join("\n"));
+    check(await page.getByRole("button",{name:/^Fund/}).isDisabled(),"a payout list with errors cannot be funded");
+    await capture(page,"06-payouts-invalid");
   });
   await step("wallet rejected",async()=>{
     const {page}=await open(browser,{wallet:{key,reject:true}});
@@ -73,6 +78,7 @@ try{
   const payout=await drop(1,12n,10,2592000,"INV-2026-0412");
   const bounty=await drop(3,20n,1,1209600,"Fix the login bug");
   const single=await drop(0,1n,1,604800);
+  const interrupted=await drop(0,1n,1,604800);
   await step("claim themes",async()=>{
     const {page}=await open(browser);
     for(const [name,d] of Object.entries({payouts:payout,giveaway,bounty})){
@@ -125,12 +131,17 @@ try{
   });
   await step("relay failure",async()=>{
     const {context,page}=await open(browser);
-    await authenticator(context,page);
+    const device=await authenticator(context,page);
     await page.route("**/api/channels",r=>r.request().method()==="POST"?r.fulfill({status:400,json:{success:false,error:"Sponsorship rejected"}}):r.continue());
-    await page.goto(single.url);
+    await page.goto(interrupted.url);
     await page.getByRole("button",{name:/^Claim .*Passkey/}).click();
     await settled(page);
     await capture(page,"14-claim-error-relay");
+    check((await device.credentials()).length===1,"a failed wallet setup leaves one passkey");
+    await page.unroute("**/api/channels");
+    await page.getByRole("button",{name:/^Claim .*Passkey/}).click();
+    await page.getByRole("heading",{name:/claimed/}).waitFor({timeout:120000});
+    check((await device.credentials()).length===1,"the retry finished setup with the same passkey");
   });
   await step("giveaway claim, repeat, filled, re-drop",async()=>{
     const {context,page}=await open(browser);

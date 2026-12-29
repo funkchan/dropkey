@@ -3,6 +3,7 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "test": "node --experimental-strip-types --test *.test.ts",
     "check": "tsc --noEmit",
     "build": "npm run check && esbuild browser.ts --bundle --platform=browser --format=esm --target=es2022 --minify --outfile=../apps/web/public/stellar.mjs && esbuild sponsor.ts --bundle --platform=browser --format=esm --target=es2022 --minify --outfile=sponsor.mjs"
   },
