@@ -109,9 +109,12 @@ export async function buy(key:Keypair,code:string,amount:string){
   const horizon=new Horizon.Server("https://horizon-testnet.stellar.org");
   const [,issuer]=String(await read(vaultId.tokens[code],"name")).split(":");
   const wanted=new Asset(code,issuer);
+  const {records:[route]}=await horizon.strictReceivePaths([Asset.native()],wanted,amount).call();
+  if(!route)throw Error("No "+code+" for sale on testnet");
+  const path=route.path.map((a:{asset_type:string;asset_code:string;asset_issuer:string})=>a.asset_type==="native"?Asset.native():new Asset(a.asset_code,a.asset_issuer));
   const tx=new TransactionBuilder(await horizon.loadAccount(key.publicKey()),{fee:"10000",networkPassphrase:network})
     .addOperation(Operation.changeTrust({asset:wanted}))
-    .addOperation(Operation.pathPaymentStrictReceive({sendAsset:Asset.native(),sendMax:"500",destination:key.publicKey(),destAsset:wanted,destAmount:amount,path:[]}))
+    .addOperation(Operation.pathPaymentStrictReceive({sendAsset:Asset.native(),sendMax:"500",destination:key.publicKey(),destAsset:wanted,destAmount:amount,path}))
     .setTimeout(60).build();
   tx.sign(key);
   await horizon.submitTransaction(tx);

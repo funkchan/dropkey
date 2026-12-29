@@ -7,9 +7,12 @@ const {vault,tokens}=vaultId;
 const asset=process.env.ASSET||"XLM";
 const token=tokens[asset];
 const prefix=asset==="XLM"?"":asset.toLowerCase()+"-";
+// Testnet has very little EURC for sale, so that run uses smaller amounts.
+const [given,sent,again]=asset==="EURC"?[0.5,0.2,0.1]:[2.5,1,0.5];
+const units=(n:number)=>BigInt(Math.round(n*1e7));
 const creator=Keypair.random();
 await server.requestAirdrop(creator.publicKey());
-if(asset!=="XLM")await buy(creator,asset,"5");
+if(asset!=="XLM")await buy(creator,asset,String(given));
 const browser=await launch();
 const results:Record<string,unknown>={vault,creator:creator.publicKey()};
 try{
@@ -17,7 +20,7 @@ try{
   const maker=await open(browser,{wallet:{key:creator}});
   const p=maker.page;
   await p.goto(base,{waitUntil:"networkidle"});
-  await p.getByLabel("Amount per recipient").fill("2.5");
+  await p.getByLabel("Amount per recipient").fill(String(given));
   await p.getByLabel("Asset").selectOption(asset);
   await p.getByLabel("Personal note").fill("Lunch is on me");
   await p.getByRole("button",{name:/Fund/}).click();
@@ -31,6 +34,7 @@ try{
   const link=await p.locator('a[href*="/claim/"]').first().getAttribute("href")??"";
   const qr=await p.locator('img[src^="data:"]').getAttribute("src")??"";
   check(/\/claim\/\d+#S[A-Z2-7]{55}\.Lunch%20is%20on%20me$/.test(link),"claim link has a drop id, private key and note in the fragment");
+  check(link.startsWith(base+"/claim/"),"claim link uses "+base);
   check(decode(qr)===link,"QR decodes to the same claim link");
   await p.getByRole("button",{name:/Copy/}).click();
   check(await p.evaluate(()=>navigator.clipboard.readText())===link,"copy button copies the link");
@@ -55,7 +59,7 @@ try{
   await claim.click();
   await q.waitForTimeout(600);
   await shoot(q,prefix+"11-claim-confirming");
-  await q.getByRole("heading",{name:"2.50 "+asset+" claimed"}).waitFor({timeout:120000});
+  await q.getByRole("heading",{name:given.toFixed(2)+" "+asset+" claimed"}).waitFor({timeout:120000});
   await shoot(q,prefix+"12-claim-receipt");
   const receipt=await q.locator('a[href*="stellar.expert"]').first().getAttribute("href")??"";
   const claimHash=receipt.split("/").pop()!;
@@ -78,7 +82,7 @@ try{
   console.log(results.claim);
   check(claimant.startsWith("C"),"claimant is a passkey smart account");
   check(horizon.fee_account!==claimant&&horizon.fee_account!==creator.publicKey(),"fee paid by a third-party account, not claimer or creator");
-  check(balance===25000000n,"claimer received exactly 2.5 "+asset+" with nothing deducted");
+  check(balance===units(given),"claimer received exactly "+given+" "+asset+" with nothing deducted");
   const expertPage=await fetch(receipt);
   check(expertPage.ok,"Stellar Expert receipt responds "+expertPage.status);
 
@@ -89,19 +93,20 @@ try{
   await q.waitForTimeout(2500);
   await shoot(q,prefix+"21-vault-signed-in");
   await q.getByLabel("Asset").selectOption(asset);
-  await q.getByLabel("Amount").fill("1");
+  await q.getByLabel("Amount").fill(String(sent));
   await q.getByLabel("Stellar destination").fill(creator.publicKey());
   await q.getByRole("button",{name:/Send/}).click();
   await q.locator('#redrop a[href*="stellar.expert"]').waitFor({timeout:90000});
   await shoot(q,prefix+"22-vault-sent");
-  check(await read(token,"balance",addr(claimant))===15000000n,"sponsored send moved exactly 1 "+asset);
-  await q.getByLabel("Amount").fill("0.5");
+  check(await read(token,"balance",addr(claimant))===units(given)-units(sent),"sponsored send moved exactly "+sent+" "+asset);
+  await q.getByLabel("Amount").fill(String(again));
   await q.getByRole("button",{name:/Re-Drop/}).click();
   await q.getByText("Drop funded").waitFor({timeout:90000});
   const relink=await q.locator('a[href*="/claim/"]').first().getAttribute("href")??"";
+  check(relink.startsWith(base+"/claim/")&&decode(await q.locator('img[src^="data:"]').getAttribute("src")??"")===relink,"re-drop link and QR use "+base);
   await redact(q,relink);
   await shoot(q,prefix+"23-vault-redropped");
-  check(await read(token,"balance",addr(claimant))===10000000n,"sponsored re-drop escrowed exactly 0.5 "+asset);
+  check(await read(token,"balance",addr(claimant))===units(given)-units(sent)-units(again),"sponsored re-drop escrowed exactly "+again+" "+asset);
 }catch(e){
   check(false,"flow completed: "+(e as Error).message.split("\n")[0]);
   for(const [i,page] of browser.contexts().flatMap(c=>c.pages()).entries())
