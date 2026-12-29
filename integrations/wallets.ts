@@ -4,9 +4,9 @@ const hosted=new Set(["albedo","bitget","cactuslink","fordefi","hana","klever","
 export function walletIcon(wallet:{productId:string;productName:string;productIcon:string}){
   const file=wallet.productId.toLowerCase().replace(/wallet$/,"");
   if(hosted.has(file))return "/wallets/"+file+".png";
-  if(wallet.productIcon.startsWith("data:image/"))return wallet.productIcon;
-  const letter=wallet.productName.match(/[a-z0-9]/i)?.[0].toUpperCase()??"?";
-  return "data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#e4e2db"/><text x="16" y="22" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="17" fill="#0f172a">${letter}</text></svg>`);
+  // Inline pictures only. SVG is left out because it is a document, not just a picture.
+  if(/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(wallet.productIcon))return wallet.productIcon;
+  return "/wallets/other.png";
 }
 
 export const theme={
