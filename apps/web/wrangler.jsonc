@@ -13,5 +13,6 @@
   // Counts sponsored requests. Cloudflare's rate-limit bindings count per machine, so bursts got past them.
   "durable_objects": {"bindings": [{"name": "RELAY_LIMITER", "class_name": "RelayLimiter"}]},
   "migrations": [{"tag": "v1", "new_sqlite_classes": ["RelayLimiter"]}],
-  "observability": {"enabled": true}
+  // Invocation logs would record request URLs, which contain claim ids.
+  "observability": {"enabled": true, "logs": {"enabled": true, "invocation_logs": false}}
 }
