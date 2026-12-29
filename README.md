@@ -1,12 +1,23 @@
 # Dropkey · Stellar Testnet
 
-Fund equal-value slots with a Stellar wallet, share a private link or QR, then claim into a WebAuthn smart account. [XLM vault on Stellar Testnet](https://stellar.expert/explorer/testnet/contract/CBN2LXC7ACSKH5RNR6J66RBGCKFBP5ETG24QOYLJVZUFSAIQMOVWDRAV) · [Deployment receipt](https://stellar.expert/explorer/testnet/tx/095692f0e8ff1d119d5bcb8513561441e4611fe2ac8ca96ed8f9a12544861954) · [Verified metadata](deployments/testnet.json)
+Fund equal-value slots with a Stellar wallet, share a private link or QR, then claim into a WebAuthn smart account. [Vault on Stellar Testnet](https://stellar.expert/explorer/testnet/contract/CB6PJ34IN72YDGLVFJQ2ZRUCYSDTJKNLC7B7ZAN54KUVYFMYPZGH2RIS) · [Deployment receipt](https://stellar.expert/explorer/testnet/tx/0205e3c7747585e5f6577604ffc77f72f76770ca5ffb06e147878a245c6f559a) · [Verified metadata](deployments/testnet.json)
 
-The vault was deployed at ledger 6,380,493 with Stellar CLI 30.0.1 for compilation and local transaction signing and the Stellar SDK for RPC submission. This deployment accepts XLM only. The browser passkey and gas sponsorship flow still requires verification with a Channels key.
+The vault accepts XLM, Circle USDC and Circle EURC. It was deployed at ledger 6,380,611 with Stellar CLI 30.0.1.
 
-## Verified XLM smoke · drop 1
+## Verified in the browser · 29 December 2026
 
-[create](https://stellar.expert/explorer/testnet/tx/f7489796792c86b89d12eb3b3adea87fd758b3fc63ec8ac8b5d07c247b1efa82) → [claim](https://stellar.expert/explorer/testnet/tx/8dd365dea7eb74612c5748c6f937924b8c83aa8cf8b3466abe04abe206312a05) → [clawback](https://stellar.expert/explorer/testnet/tx/1f1608edb9e1ae7f13841fe331ebd198ac53b06195c19090d85797ebece84138) · [RPC results](deployments/smoke.json)
+Chromium with a virtual WebAuthn authenticator ran create → link and QR → passkey claim → receipt → send → re-drop against this vault. OpenZeppelin Channels paid the network fee and the recipient received the full amount.
+
+| Asset | Create | Passkey claim |
+| --- | --- | --- |
+| 2.5 USDC | [drop 21](https://stellar.expert/explorer/testnet/tx/00279861b1e8b98ea3d11729c6d929458d2eab81d1f1ae6914b8f453ec08ee53) | [claim](https://stellar.expert/explorer/testnet/tx/e70481073991c51a8bbf6175a733359dc8117292329f1a33f02e0d6f41eb5a41) |
+| 2.5 XLM | [drop 13](https://stellar.expert/explorer/testnet/tx/e066af8ff30e45b544995a266fb9d01a28e87d61c00e56f1c076494d0b637ce8) | [claim](https://stellar.expert/explorer/testnet/tx/39e845f42c92e7780a39af71a66a3f8c82c3ed232d2e4689077b39cd7c510d97) |
+
+The funding wallet was a scripted stand-in for a browser extension that signed with a temporary testnet key. [Screens and states](docs/screenshots) come from the same runs. See [e2e](e2e) to repeat them.
+
+## Verified contract smoke · drop 2
+
+[create](https://stellar.expert/explorer/testnet/tx/f4075a299f50b23ca59138a74517704c5ed2d5e771dbb46002b70d009e084946) → [claim](https://stellar.expert/explorer/testnet/tx/73117f5dfe98fafeb6b51357109ddf882b7cf10d521a5524626fe3bed154341a) → [clawback](https://stellar.expert/explorer/testnet/tx/4ada34768993d5a6df614a8b5af952810e23e82a8be09524ac3beb16ab9d249c) · [RPC results](deployments/smoke.json)
 
 Two slots of 1 XLM each. The first claim passed the fee-adjusted balance check. After expiry the creator recovered 1 XLM and the vault returned to its initial balance. Final state was Returned with zero remaining slots. Both signers were temporary classic testnet accounts.
 
@@ -18,7 +29,7 @@ Use Node ≥22.12, npm, stable Rust and a POSIX shell. From the repo root run:
 npm run judge
 ```
 
-Open [Dropkey](http://localhost:3000). On first run the script copies public settings from .env.example into apps/web/.env.local if absent. Without a configured deployment this tests the planner, relay policy and Rust arithmetic, builds the four screens and starts the local server. Funding is disabled. With a vault in apps/web/.env.local the same command also runs the Soroban suite and builds the Stellar integration. Keep one secure origin for WebAuthn.
+Open [Dropkey](http://localhost:3000). On first run the script copies public settings from .env.example into apps/web/.env.local if absent. Without a configured deployment this tests the planner, relay policy and Rust arithmetic, builds the four screens and starts the local server. Funding is disabled. With a vault in apps/web/.env.local the same command also runs the Soroban suite and builds the Stellar integration. Set PORT to use another port. Keep one secure origin for WebAuthn.
 
 To run the live XLM smoke against the existing deployment without redeploying, use `npm run stellar && npm run smoke`. The script requires Friendbot and testnet RPC access.
 
@@ -45,7 +56,7 @@ npm run smoke
 
 ## Browser verification
 
-Copy .env.example to apps/web/.env.local on first use. For existing files merge the public values manually. Put the [Channels testnet API key](https://docs.openzeppelin.com/relayer/guides/stellar-channels-guide) only in the server variable CHANNELS_API_KEY in that local file. Never put it under NEXT_PUBLIC_. Rebuild after public configuration changes.
+Copy .env.example to apps/web/.env.local on first use. For existing files merge the public values manually. npm run judge warns when the vault differs from deployments/testnet.json. Put the [Channels testnet API key](https://docs.openzeppelin.com/relayer/guides/stellar-channels-guide) only in the server variable CHANNELS_API_KEY in that local file. Never put it under NEXT_PUBLIC_. Rebuild after public configuration changes.
 
 ```sh
 cp -n .env.example apps/web/.env.local
@@ -67,6 +78,7 @@ npm run judge
 | contracts/pq_admin and contracts/blend_adapter | Phase 3 interfaces only |
 | integrations | Stellar SDK 17 XDR, Stellar Wallets Kit, smart-account-kit, QR and Channels |
 | apps/web/app | Next.js App Router UI and server-only /api/channels |
+| e2e | Playwright flow and state capture against testnet |
 | scripts | Judge entry point and testnet deployment and smoke checks |
 
 Run `cargo test --workspace`, `npm test`, `npm run typecheck` and `npm run build` separately after installing both dependency trees. The web project alone can be checked with `npm run typecheck -w apps/web`. Serve from the monorepo with the generated integrations/sponsor.mjs and its dependencies present. Do not deploy only the Next.js build output.
