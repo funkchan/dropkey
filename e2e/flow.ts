@@ -2,7 +2,7 @@
 import {writeFileSync} from "node:fs";
 import type {Page} from "playwright";
 import {Keypair,addr,expert,read,server} from "../integrations/chain.ts";
-import {authenticator,base,buy,check,decode,issues,launch,open,record,redact,shoot,shots,vaultId} from "./harness.ts";
+import {authenticator,base,buy,check,clean,decode,issues,launch,open,record,redact,shoot,shots,vaultId} from "./harness.ts";
 
 const {vault,tokens}=vaultId;
 const asset=process.env.ASSET||"XLM";
@@ -39,7 +39,7 @@ try{
   await option.waitFor({timeout:20000});
   await shoot(p,prefix+"02-planner-wallet-picker");
   await option.click();
-  await p.getByText("Waiting for confirmation…").waitFor({timeout:5000}).catch(()=>{});
+  await p.locator("button.primary").getByText(/^Confirm/).waitFor({timeout:5000}).catch(()=>{});
   await shoot(p,prefix+"03-planner-funding");
   await p.getByText("Drop funded").waitFor({timeout:90000});
   const link=await p.locator('a[href*="/claim/"]').first().getAttribute("href")??"";
@@ -48,11 +48,13 @@ try{
   check(link.startsWith(base+"/claim/"),"claim link uses "+base);
   check(decode(qr)===link,"QR decodes to the same claim link");
   await p.getByRole("button",{name:/Copy/}).click();
-  check(await p.evaluate(()=>navigator.clipboard.readText())===link,"copy button copies the link");
+  await p.locator("[aria-live=polite]").getByText("Copied",{exact:true}).waitFor({state:"attached",timeout:3000});
+  check(await p.evaluate(()=>navigator.clipboard.readText())===link,"copy button copies the link and announces it");
+  const [saved]=await Promise.all([p.waitForEvent("download"),p.getByRole("link",{name:"Download QR"}).click()]);
+  check(saved.suggestedFilename()==="dropkey-qr.png","the QR code downloads without the claim id in its name");
   const createHash=(await p.locator('a[href*="stellar.expert"]').first().getAttribute("href")??"").split("/").pop()!;
   await redact(p,link);
   await shoot(p,prefix+"04-share-success");
-  const id=BigInt(link.match(/claim\/(\d+)/)![1]);
 
   console.log("Claim with passkey");
   const taker=await open(browser);
@@ -68,10 +70,19 @@ try{
   await claim.waitFor({timeout:30000});
   check(await q.getByText("Lunch is on me").isVisible(),"recipient sees the sender's note");
   await shoot(q,prefix+"10-claim-ready-cash");
+  const width=(await claim.boundingBox())!;
+  await q.evaluate(()=>{
+    const seen:string[]=(window as unknown as {seen:string[]}).seen=[];
+    new MutationObserver(()=>{const text=document.querySelector("[role=status]")?.textContent;if(text&&text!==seen.at(-1))seen.push(text);}).observe(document.body,{subtree:true,childList:true,characterData:true});
+  });
   await claim.click();
-  await q.waitForTimeout(600);
+  await q.locator("button[aria-busy=true]").getByText("Confirming on Stellar…").waitFor({timeout:20000});
+  const during=(await q.locator("button[aria-busy=true]").boundingBox())!;
+  check(during.width===width.width&&during.height===width.height,"the claim button keeps its size while it shows progress");
   await shoot(q,prefix+"11-claim-confirming");
   await q.getByRole("heading",{name:given.toFixed(2)+" "+asset+" claimed"}).waitFor({timeout:120000});
+  const seen=await q.evaluate(()=>(window as unknown as {seen:string[]}).seen);
+  check(seen[0]==="Confirm with Passkey…"&&seen[1]==="Confirming on Stellar…","progress is announced: "+[...new Set(seen)].join(" "));
   await shoot(q,prefix+"12-claim-receipt");
   const receipt=await q.locator('a[href*="stellar.expert"]').first().getAttribute("href")??"";
   const claimHash=receipt.split("/").pop()!;
@@ -97,7 +108,7 @@ try{
   const event=events.events.find(e=>e.txHash===claimHash)!;
   const claimant=String(scValToNative(event.topic[2]));
   const balance=await read(token,"balance",addr(claimant));
-  results.claim={id:String(id),createHash,claimHash,claimant,source:horizon.source_account,feeAccount:horizon.fee_account,
+  results.claim={createHash,claimHash,claimant,source:horizon.source_account,feeAccount:horizon.fee_account,
     feeCharged:horizon.fee_charged,balance:String(balance),ledger:tx.ledger};
   console.log(results.claim);
   check(claimant.startsWith("C"),"claimant is a passkey smart account");
@@ -108,19 +119,24 @@ try{
 
   console.log("Vault");
   await q.goto(base+"/vault",{waitUntil:"networkidle"});
-  await q.getByText(claimant).waitFor({timeout:30000});
-  await q.getByText(/Recent claims/).waitFor();
-  await q.waitForTimeout(2500);
+  await q.locator(`code[title="${claimant}"]`).waitFor({timeout:30000});
+  await q.locator(".activity").first().waitFor({timeout:20000}).catch(()=>{});
+  check(await q.locator(".activity").count()===1,"the new claim is listed under Recent claims");
   await shoot(q,prefix+"21-vault-signed-in");
   await q.getByLabel("Asset").selectOption(asset);
   await q.getByLabel("Amount").fill(String(sent));
   await q.getByLabel("Stellar destination").fill(creator.publicKey());
-  await q.getByRole("button",{name:/Send/}).click();
+  await q.getByRole("button",{name:"Send to Stellar"}).click();
+  const question=q.getByRole("group",{name:"Confirm"});
+  check((await question.innerText()).startsWith("Send "+sent.toFixed(2)+" "+asset+" to "+creator.publicKey().slice(0,4)+"…"+creator.publicKey().slice(-4)+"? This can’t be undone."),"the vault asks before it sends");
+  await shoot(q,prefix+"21-vault-confirm-send");
+  await question.getByRole("button",{name:/^Send/}).click();
   await q.locator('#redrop a[href*="stellar.expert"]').waitFor({timeout:90000});
   await shoot(q,prefix+"22-vault-sent");
   check(await read(token,"balance",addr(claimant))===units(given)-units(sent),"sponsored send moved exactly "+sent+" "+asset);
   await q.getByLabel("Amount").fill(String(again));
   await q.getByRole("button",{name:/Re-Drop/}).click();
+  await q.getByRole("button",{name:"Create link"}).click();
   await q.getByText("Drop funded").waitFor({timeout:90000});
   const relink=await q.locator('a[href*="/claim/"]').first().getAttribute("href")??"";
   check(relink.startsWith(base+"/claim/")&&decode(await q.locator('img[src^="data:"]').getAttribute("src")??"")===relink,"re-drop link and QR use "+base);
@@ -130,7 +146,7 @@ try{
 }catch(e){
   check(false,"flow completed: "+(e as Error).message.split("\n")[0]);
   for(const [i,page] of browser.contexts().flatMap(c=>c.pages()).entries())
-    console.log("page",i,await page.locator("body").innerText().then(t=>t.replace(/S[A-Z2-7]{55}/g,"[secret]").slice(0,700)).catch(()=>""));
+    console.log("page",i,await page.locator("body").innerText().then(t=>clean(t).slice(0,700)).catch(()=>""));
 }finally{await browser.close();}
 writeFileSync(new URL("./"+prefix+"flow-result.json",import.meta.url),JSON.stringify({results,issues,shots},null,2));
 console.log("issues",issues);

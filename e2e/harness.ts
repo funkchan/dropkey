@@ -10,13 +10,15 @@ const jsQR=createRequire(import.meta.url)("jsqr");
 const {PNG}=createRequire(import.meta.url)("pngjs");
 const QRCode=createRequire(new URL("../integrations/package.json",import.meta.url))("qrcode");
 
+// Claim ids and link keys stay out of logs and result files.
+export const clean=(text:string)=>text.replace(/S[A-Z2-7]{55}/g,"[secret]").replace(/\/claim\/\w+/g,"/claim/[id]");
 export const issues:string[]=[];
 export const note=(kind:string,text:string)=>{
-  const line=kind+": "+text.replace(/#S[A-Z2-7]{55}/g,"#[secret]");
+  const line=kind+": "+clean(text);
   if(!issues.includes(line)){issues.push(line);console.log("  !",line);}
 };
 export function check(ok:unknown,label:string){
-  console.log(ok?"  ✓":"  ✗",label);
+  console.log(ok?"  ✓":"  ✗",clean(label));
   if(!ok)note("FAILED",label);
 }
 
@@ -78,6 +80,12 @@ export async function authenticator(context:BrowserContext,page:Page){
   };
 }
 
+// Resolves once an action has ended and said what happened.
+export const settled=(page:Page)=>page.waitForFunction(()=>{
+  const status=[...document.querySelectorAll("[role=status]")].map(e=>e.textContent).join("");
+  return document.querySelector("[role=alert]")&&!/…/.test(status);
+},undefined,{timeout:90000});
+
 const sizes={mobile:{width:390,height:844},desktop:{width:1440,height:900}};
 export const shots:string[]=[];
 export async function shoot(page:Page,name:string){
@@ -99,12 +107,12 @@ export function decode(dataUrl:string):string|undefined{
   return jsQR(new Uint8ClampedArray(png.data),png.width,png.height)?.data;
 }
 
-// The fragment is a bearer secret. Screenshots get a redacted link and a QR without it.
+// Screenshots get a link and QR code that contain neither the private key nor the claim id.
 export async function redact(page:Page,link:string){
-  const safe=link.split("#")[0]+"#private-key-redacted";
-  const qr=await QRCode.toDataURL(safe,{width:256,margin:4});
+  const safe=base+"/claim/example";
+  const qr=await QRCode.toDataURL(safe,{width:512,margin:4,color:{dark:"#0f172a",light:"#faf9f6"}});
   await page.evaluate(({link,safe,qr})=>{
-    for(const a of document.querySelectorAll("a"))if(a.href===link){a.href=safe;if(a.textContent?.includes("#"))a.textContent=safe;}
+    for(const a of document.querySelectorAll("a"))if(a.href===link)a.href=safe;
     for(const i of document.querySelectorAll("img"))if(i.src.startsWith("data:"))i.src=qr;
   },{link,safe,qr});
 }

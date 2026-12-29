@@ -5,7 +5,7 @@ import {join} from "node:path";
 import type {Page} from "playwright";
 import {Buffer} from "node:buffer";
 import {Keypair,addr,claimArgs,createArgs,prepared,read,server,simulate,submit} from "../integrations/chain.ts";
-import {authenticator,base,check,issues,launch,open,shoot,shots,vaultId} from "./harness.ts";
+import {authenticator,base,check,clean,issues,launch,open,shoot,shots,vaultId} from "./harness.ts";
 
 const {vault,tokens}=vaultId;
 const sender=Keypair.random(),alice=Keypair.random(),bob=Keypair.random();
@@ -27,9 +27,9 @@ try{
   await holder.page.getByRole("button",{name:/^Claim .*Passkey/}).click();
   await holder.page.getByRole("heading",{name:/claimed/}).waitFor({timeout:120000});
   await holder.page.goto(base+"/vault");
-  const account=holder.page.locator("code").filter({hasText:/^C[A-Z2-7]{55}$/});
+  const account=holder.page.locator("code[title^=C]");
   await account.waitFor({timeout:60000});
-  const passkey=await account.innerText();
+  const passkey=(await account.getAttribute("title"))!;
 
   console.log("Fund the list");
   const {page}=await open(browser,{wallet:{key:sender}});
@@ -60,7 +60,9 @@ try{
   await thief.page.goto(links[alice.publicKey()]);
   await thief.page.getByRole("button",{name:/with your wallet/}).click();
   await pickWallet(thief.page);
-  await thief.page.getByText(/reserved for/i).nth(1).waitFor({timeout:30000});
+  const short=(k:string)=>k.slice(0,4)+"…"+k.slice(-4);
+  await thief.page.getByText("This drop is for "+short(alice.publicKey())+". You’re using "+short(bob.publicKey())+".").waitFor({timeout:30000});
+  check(await thief.page.getByRole("button",{name:"Switch wallet"}).isVisible(),"a wrong recipient sees both addresses and can switch wallet");
   await shoot(thief.page,"14-claim-error-wrong-recipient");
   const [,id,signature]=links[alice.publicKey()].match(/claim\/(\d+)#[GC][A-Z2-7]{55}\.([\w-]+)/)!;
   const refused=await simulate(vault,"claim",claimArgs(vault,BigInt(id),bob.publicKey(),new Uint8Array(Buffer.from(signature,"base64url")))).then(()=>false,()=>true);
@@ -70,6 +72,7 @@ try{
   const receiver=await open(browser,{wallet:{key:alice}});
   await receiver.page.goto(links[alice.publicKey()]);
   await receiver.page.getByRole("button",{name:/with your wallet/}).waitFor({timeout:30000});
+  check(await receiver.page.getByText("Only this account can claim it.").isVisible(),"a reserved link says who it is for");
   await shoot(receiver.page,"10-claim-ready-reserved-wallet");
   const had=await balance(alice.publicKey());
   await receiver.page.getByRole("button",{name:/with your wallet/}).click();
@@ -90,11 +93,10 @@ try{
   check(await balance(passkey)-held===30000000n,"the passkey recipient received exactly 3 XLM with no fee");
   check((await device.credentials()).length===1,"the passkey recipient still has one passkey");
   results.passkeyClaim=(await holder.page.locator('a[href*="stellar.expert"]').first().getAttribute("href"))?.split("/").pop();
-  results.drops=[...new Set(rows.map(r=>r[3]))];
   console.log(results);
 }catch(e){
   check(false,"payouts completed: "+(e as Error).message.split("\n")[0]);
-  for(const page of browser.contexts().flatMap(c=>c.pages()))console.log(await page.locator("body").innerText().then(t=>t.slice(0,600)).catch(()=>""));
+  for(const page of browser.contexts().flatMap(c=>c.pages()))console.log(await page.locator("body").innerText().then(t=>clean(t).slice(0,600)).catch(()=>""));
 }finally{await browser.close();}
 writeFileSync(new URL("./payouts-result.json",import.meta.url),JSON.stringify({results,issues,shots},null,2));
 console.log("issues",issues);

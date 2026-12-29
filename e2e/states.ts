@@ -2,7 +2,7 @@
 import {writeFileSync} from "node:fs";
 import type {Page} from "playwright";
 import {Keypair,createArgs,prepared,server,submit} from "../integrations/chain.ts";
-import {authenticator,base,check,issues,launch,open,redact,shoot,shots,vaultId} from "./harness.ts";
+import {authenticator,base,check,clean,issues,launch,open,redact,settled,shoot,shots,vaultId} from "./harness.ts";
 
 const {vault,tokens}=vaultId;
 const key=Keypair.random(),poor=Keypair.random();
@@ -13,14 +13,14 @@ async function drop(occasion:number,xlm:bigint,slots:number,seconds:number,note=
     expires:BigInt(Math.floor(Date.now()/1000)+seconds)*1000n,note},link));
   tx.sign(key);
   const {value}=await submit(tx);
-  return {id:String(value),url:base+"/claim/"+value+"#"+link.secret()+(note?"."+encodeURIComponent(note):"")};
+  return {url:base+"/claim/"+value+"#"+link.secret()+(note?"."+encodeURIComponent(note):"")};
 }
 const browser=await launch();
 const said=async(page:Page)=>(await page.locator('[role=status],[role=alert]').allInnerTexts()).join(" ").trim();
 async function step(name:string,fn:()=>Promise<void>){
   try{await fn();}catch(e){
     check(false,name+": "+(e as Error).message.split("\n")[0]);
-    console.log(await browser.contexts().at(-1)?.pages()[0]?.locator("body").innerText().then(t=>t.replace(/S[A-Z2-7]{55}/g,"[secret]").slice(0,900)).catch(()=>""));
+    console.log(await browser.contexts().at(-1)?.pages()[0]?.locator("body").innerText().then(t=>clean(t).slice(0,900)).catch(()=>""));
   }
 }
 const messages:Record<string,string>={};
@@ -29,18 +29,16 @@ async function capture(page:Page,name:string){
   console.log("  ·",name,messages[name]?"→ "+messages[name].slice(0,300):"");
   await shoot(page,name);
 }
-const settled=(page:Page)=>page.waitForFunction(()=>{
-  const text=document.querySelector('[role=status]')?.textContent??"";
-  return text!==""&&!/^(Waiting|Confirm)/.test(text);
-},undefined,{timeout:90000});
-
 try{
   console.log("Planner");
   await step("planner",async()=>{
     const {page}=await open(browser);
     await page.goto(base,{waitUntil:"networkidle"});
+    check(await page.locator("[role=alert]:not(#__next-route-announcer__)").count()===0&&await page.locator("output").innerText()==="Total · —","an untouched planner shows no error");
+    check(await page.locator("nav [aria-current=page]").innerText()==="Create","the current page is marked in the navigation");
     await capture(page,"01-planner-empty");
     await page.getByLabel("Amount per recipient").fill("12.345678901");
+    check(await page.getByLabel("Amount per recipient").getAttribute("aria-invalid")==="true","a bad amount is marked on its field");
     await capture(page,"01-planner-invalid-amount");
     for(const [name,label,amount,text] of [["cash","Cash Link","25","Lunch is on me"],["giveaway","Giveaway / Drop","5","Launch week giveaway"],["bounty","Bounty / Reward","250","Fix the login bug"]]){
       await page.getByRole("button",{name:label}).click();
@@ -62,6 +60,7 @@ try{
     await page.getByRole("button",{name:/Fund/}).click();
     await page.getByText("Varial",{exact:true}).first().click();
     await settled(page);
+    check(await said(page)==="You cancelled the wallet request. Nothing was sent.","a wallet refusal is explained");
     await capture(page,"05-planner-error-wallet-rejected");
   });
   await step("insufficient balance",async()=>{
@@ -97,11 +96,20 @@ try{
     const gate=new Promise<void>(r=>{release=r;});
     await page.route("https://soroban-testnet.stellar.org/**",async route=>{await gate;await route.continue().catch(()=>{});});
     await page.goto(single.url);
+    const card=page.locator("article");
+    check(await card.getAttribute("aria-busy")==="true","a loading drop is marked busy");
+    await page.waitForTimeout(500);
     await capture(page,"13-claim-loading");
-    release();await page.unroute("https://soroban-testnet.stellar.org/**");
+    const before=(await card.boundingBox())!.height;
+    release();
+    await page.getByRole("button",{name:/^Claim .*Passkey/}).waitFor({timeout:30000});
+    const after=(await card.boundingBox())!.height;
+    check(Math.abs(before-after)<1,"the loading card is as tall as the ready card: "+before+" and "+after);
+    await page.unroute("https://soroban-testnet.stellar.org/**");
     for(const [name,path] of [["invalid-id","/claim/abc"],["not-found","/claim/99999999"]]){
       await page.goto(base+path);
       await page.locator('p[role=alert]').waitFor({timeout:30000});
+      check(await said(page)==="This link doesn’t point to a drop.",name+" is explained");
       await capture(page,"14-claim-error-"+name);
     }
     await page.goto(single.url.split("#")[0]);
@@ -121,8 +129,12 @@ try{
     const {page}=await open(browser);
     await page.route("**/api/channels",r=>r.fulfill({json:{enabled:false}}));
     await page.goto(single.url);
-    await page.getByText(/sponsorship unavailable/i).waitFor({timeout:30000});
+    await page.getByText("Claims are paused for a moment.").waitFor({timeout:30000});
     await capture(page,"14-claim-error-sponsorship-off");
+    await page.unroute("**/api/channels");
+    await page.getByRole("button",{name:"Try again"}).click();
+    await page.getByRole("button",{name:/^Claim .*Passkey/}).waitFor({timeout:30000});
+    check(true,"Try again brings the claim button back");
   });
   await step("passkey cancelled",async()=>{
     const {context,page}=await open(browser);
@@ -172,34 +184,43 @@ try{
     await capture(page,"12-claim-receipt-giveaway");
     await page.goto("about:blank");await page.goto(giveaway.url);
     await claim.click();
-    await settled(page);
+    await page.getByText("You already claimed this drop.").waitFor({timeout:90000});
+    check(await page.getByRole("link",{name:"Open Your Claims"}).isVisible(),"a repeat claim leads to Your Claims");
     await capture(page,"14-claim-error-already-claimed");
     await page.goto("about:blank");await page.goto(single.url);
     await claim.click();
     await page.getByRole("heading",{name:/Claimed/i}).waitFor({timeout:120000});
     await page.goto("about:blank");await page.goto(single.url);
     await page.getByText(/Filled|All .*claimed|already been claimed/i).waitFor({timeout:30000});
+    check(await page.getByText(/ left$/).count()===0,"a finished drop hides how many are left");
     await capture(page,"15-claim-filled");
+    let waited=false;
+    await page.exposeFunction("e2eWaiting",()=>{waited=true;});
+    await page.addInitScript(()=>{new MutationObserver(()=>{if(/Waiting for|Confirm/.test(document.querySelector("[role=status]")?.textContent??""))void (window as unknown as {e2eWaiting():void}).e2eWaiting();}).observe(document,{subtree:true,childList:true,characterData:true});});
     await page.goto(base+"/vault",{waitUntil:"networkidle"});
     await page.getByLabel("Amount").fill("1");
+    check(!waited,"opening a saved account asks for nothing");
     await page.getByLabel("Stellar destination").fill("GNOTANADDRESS");
     await page.getByRole("button",{name:/Send/}).click();
     await settled(page);
+    check(await page.getByLabel("Stellar destination").getAttribute("aria-invalid")==="true"&&await page.getByRole("group",{name:"Confirm"}).count()===0,"a bad address is marked on its field and nothing is sent");
     await capture(page,"24-vault-error-bad-address");
     await page.getByLabel("Stellar destination").fill("");
     await page.getByRole("button",{name:/Re-Drop/}).click();
+    await page.getByRole("button",{name:"Create link"}).click();
     await page.getByText("Drop funded").waitFor({timeout:90000});
     await redact(page,await page.locator('a[href*="/claim/"]').first().getAttribute("href")??"");
     await capture(page,"23-vault-redropped");
     await page.goto(base+"/dashboard",{waitUntil:"networkidle"});
     await page.getByRole("button",{name:/passkey/i}).click();
-    await page.getByText(/Drop #/).first().waitFor({timeout:30000});
+    await page.locator(".drops tbody tr").first().waitFor({timeout:30000});
     await capture(page,"33-dashboard-passkey-redrops");
   });
   await step("expired",async()=>{
     const {page}=await open(browser);
     await page.goto(expiring.url);
     await page.getByText(/Expired/).waitFor({timeout:90000});
+    check(await page.getByText(/ left$/).count()===0,"an expired drop hides how many are left");
     await capture(page,"15-claim-expired");
   });
 
@@ -214,6 +235,12 @@ try{
     await page.getByRole("button",{name:/Sign in/}).click();
     await settled(page);
     await capture(page,"20-vault-error-no-passkey");
+  });
+  await step("not found",async()=>{
+    const {page}=await open(browser);
+    await page.goto(base+"/not-a-page");
+    check(await page.title()==="Page not found · Dropkey","the not-found page has its own title");
+    await capture(page,"40-not-found");
   });
   await step("dashboard empty",async()=>{
     const {page}=await open(browser,{wallet:{key:poor}});
@@ -232,8 +259,21 @@ try{
     const back=page.getByRole("button",{name:/Claw back/}).first();
     await back.waitFor({timeout:60000});
     await capture(page,"32-dashboard-drops-clawback-ready");
+    const total=await page.locator(".drops tbody tr").count();
+    await page.getByRole("button",{name:/Ready to claw back/}).click();
+    const listed=await page.locator(".drops tbody tr").count();
+    check(listed===1&&listed<total,"the claw back card filters the list to expired drops");
+    await page.getByRole("button",{name:"All",exact:true}).click();
     await back.click();
-    await page.getByText(/returned/i).first().waitFor({timeout:90000});
+    const dialog=page.getByRole("dialog",{name:"Claw back 2.00 XLM?"});
+    await dialog.waitFor();
+    await capture(page,"33-dashboard-clawback-dialog");
+    await dialog.getByRole("button",{name:"Cancel"}).click();
+    check(await page.locator('[data-status="Expired"]').count()===1,"Cancel leaves the drop alone");
+    await back.click();
+    await dialog.getByRole("button",{name:/^Claw back/}).click();
+    await page.getByText(/2.00 XLM returned to/).waitFor({timeout:90000});
+    await page.locator('[data-status="Returned"]').waitFor({timeout:30000});
     await capture(page,"34-dashboard-clawed-back");
   });
 }finally{await browser.close();}
