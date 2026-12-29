@@ -8,6 +8,7 @@ npx --prefix e2e playwright install chromium
 npm run flow --prefix e2e
 ASSET=USDC npm run flow --prefix e2e
 npm run payouts --prefix e2e
+npm run recovery --prefix e2e
 npm run states --prefix e2e
 ```
 
@@ -15,4 +16,4 @@ npm run states --prefix e2e
 
 `npm run pages --prefix e2e` checks the security headers, title and social preview on every page of a Workers build. Add `BROWSER=webkit` or `BROWSER=firefox` for Safari's and Firefox's engines, after `npx --prefix e2e playwright install webkit firefox`. It tries one blocked request on purpose.
 
-`flow` funds a drop, reads the QR, claims with a virtual passkey, then checks on Horizon and RPC who paid the fee. `payouts` funds a CSV list and checks that each link pays only its own address. `states` captures every screen and error at 390 and 1440 pixels. All three write to docs/screenshots. Links and QR codes in them contain neither the private key nor the claim id, and logs leave both out too. Set BASE_URL to test another origin, such as `http://localhost:8787` for `npm run preview` or the public URL.
+`flow` funds a drop, reads the QR, claims with a virtual passkey, then checks on Horizon and RPC who paid the fee. `payouts` funds a CSV list and checks that each link pays only its own address. `recovery` makes links again from the dashboard and in another browser, opens a passkey account on a second device and funds 30 different amounts. It needs a Workers build. `states` captures every screen and error at 390 and 1440 pixels. All four write to docs/screenshots. Links and QR codes in them contain neither the private key nor the claim id, and logs leave both out too. Set BASE_URL to test another origin, such as `http://localhost:8787` for `npm run preview` or the public URL.

@@ -32,7 +32,8 @@ try{
   const passkey=(await account.getAttribute("title"))!;
 
   console.log("Fund the list");
-  const {page}=await open(browser,{wallet:{key:sender}});
+  const asked:string[]=[];
+  const {page}=await open(browser,{wallet:{key:sender,asked}});
   await page.goto(base,{waitUntil:"networkidle"});
   await page.getByRole("button",{name:"Payouts & Refunds"}).click();
   const file=join(mkdtempSync(join(tmpdir(),"dropkey-")),"payouts.csv");
@@ -42,12 +43,14 @@ try{
   await page.getByLabel("Reference ID").fill("INV-2026-0412");
   await page.getByText("Total · 10.50 XLM").waitFor();
   check(await page.getByText(/3 recipients .* 2 wallet approvals/).isVisible(),"preview shows recipients, total and approvals before funding");
+  check(await page.getByText("First you sign to make the links, then you approve one payment for the whole list.").isVisible(),"the preview says what each approval is for");
   await shoot(page,"06-payouts-preview");
   const before=await balance(vault);
   await page.getByRole("button",{name:"Fund 3 payments"}).click();
   await pickWallet(page);
   await page.getByText("Payouts funded").waitFor({timeout:120000});
   await shoot(page,"07-payouts-funded");
+  check(asked.join()==="message,transaction","two amounts took one signature and one payment: "+asked);
   check(await balance(vault)-before===105000000n,"the vault escrowed exactly 10.5 XLM");
   const [saved]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:/Download/}).click()]);
   const rows=readFileSync(await saved.path(),"utf8").trim().split("\n").slice(1).map(line=>line.split(","));
@@ -72,7 +75,7 @@ try{
   const receiver=await open(browser,{wallet:{key:alice}});
   await receiver.page.goto(links[alice.publicKey()]);
   await receiver.page.getByRole("button",{name:/with your wallet/}).waitFor({timeout:30000});
-  check(await receiver.page.getByText("Only this account can claim it.").isVisible(),"a reserved link says who it is for");
+  check(await receiver.page.getByText("Only this account can claim it.").isVisible()&&await receiver.page.getByText("No fee for you").isVisible(),"a reserved link says who it is for and that claiming is free");
   await shoot(receiver.page,"10-claim-ready-reserved-wallet");
   const had=await balance(alice.publicKey());
   await receiver.page.getByRole("button",{name:/with your wallet/}).click();
@@ -80,8 +83,22 @@ try{
   await receiver.page.getByRole("heading",{name:"3.00 XLM claimed"}).waitFor({timeout:120000});
   await shoot(receiver.page,"12-claim-receipt-wallet");
   const gained=await balance(alice.publicKey())-had;
-  check(gained>29000000n&&gained<30000000n,"the wallet recipient received 3 XLM less its network fee");
+  check(gained===30000000n,"the wallet recipient received exactly 3 XLM with no fee: "+gained);
   results.walletClaim=(await receiver.page.locator('a[href*="stellar.expert"]').first().getAttribute("href"))?.split("/").pop();
+
+  const paid=await (await fetch("https://horizon-testnet.stellar.org/transactions/"+results.walletClaim)).json();
+  check(paid.source_account===alice.publicKey()&&paid.fee_account!==alice.publicKey()&&paid.fee_account!==sender.publicKey(),"a third party paid the wallet recipient's fee");
+
+  console.log("Wallet recipient while the sponsor refuses");
+  await thief.page.route("**/api/channels",r=>r.request().method()==="POST"?r.fulfill({status:429}):r.continue());
+  await thief.page.goto(links[bob.publicKey()]);
+  await thief.page.getByRole("button",{name:/with your wallet/}).click();
+  const own=thief.page.getByRole("button",{name:/pay the fee/});
+  await own.waitFor({timeout:60000});
+  await shoot(thief.page,"14-claim-error-sponsor-busy-wallet");
+  await own.click();
+  await thief.page.getByRole("heading",{name:"4.50 XLM claimed"}).waitFor({timeout:120000});
+  check(await thief.page.getByText("You paid no network fee").count()===0,"a wallet can pay its own fee when the sponsor is busy, and the receipt doesn't call it free");
 
   console.log("Passkey recipient");
   await holder.page.goto(links[passkey]);

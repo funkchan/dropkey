@@ -7,6 +7,7 @@
     "limits": "node --experimental-strip-types limits.ts",
     "pages": "node --experimental-strip-types pages.ts",
     "payouts": "node --experimental-strip-types payouts.ts",
+    "recovery": "node --experimental-strip-types recovery.ts",
     "states": "node --experimental-strip-types states.ts"
   },
   "devDependencies": {

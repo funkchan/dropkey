@@ -12,7 +12,8 @@ for(const path of Object.keys(titles)){
   const scripts=html.match(/<script[^>]*>/g)??[];
   console.log(clean(path),a.status,scripts.length+" scripts");
   check(/script-src 'self' 'nonce-[^' ]+';/.test(policy)&&!/unsafe-eval|cloudflareinsights/.test(policy),path+" has a strict script policy");
-  check(policy.includes("connect-src https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org "+base+"/api/channels;"),path+" connects only to Stellar and the relay");
+  check(policy.includes("connect-src https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org "+base+"/api/channels "+base+"/api/lookup/;"),path+" connects only to Stellar, the relay and the account lookup");
+  check(/style-src 'self' 'nonce-[^' ]+';/.test(policy)&&policy.includes("font-src 'self';")&&!/unsafe-inline|googleapis|gstatic/.test(policy)&&!/ style="/.test(html),path+" has a strict style policy and its own fonts");
   check(nonce&&!b.headers.get("content-security-policy")?.includes(nonce),path+" gets a new nonce each time");
   check(scripts.length&&scripts.every(tag=>tag.includes('nonce="'+nonce+'"')||/src="\/_next\//.test(tag)),path+" has only its own scripts");
   check(header("cache-control").includes("no-transform")&&header("cache-control").includes("no-store"),path+" sends no-transform: "+header("cache-control"));
@@ -31,6 +32,20 @@ try{
     await page.goto(base+path,{waitUntil:"networkidle"});
     check(await page.evaluate(()=>[...document.querySelectorAll("button,article,[role=alert]")].some(e=>Object.keys(e).some(k=>k.startsWith("__react")))),path+" starts up");
   }
+  await page.goto(base,{waitUntil:"networkidle"});
+  check(await page.evaluate(()=>document.fonts.ready.then(()=>[...document.fonts].filter(f=>f.status==="loaded").map(f=>f.family.replace(/"/g,"")))).then(f=>f.includes("Plus Jakarta Sans Variable")&&f.includes("JetBrains Mono Variable")),"both fonts load from this site");
+  await page.getByLabel("Amount per recipient").fill("1");
+  await page.getByLabel("Asset").selectOption("XLM");
+  await page.getByRole("button",{name:/Fund/}).click();
+  const row=page.getByRole("dialog",{name:"Choose a wallet"}).getByRole("button",{name:/Varial/});
+  await row.waitFor({timeout:20000});
+  const look=await row.evaluate(e=>({display:getComputedStyle(e).display,rules:document.querySelector<HTMLStyleElement>("style[data-library]")!.sheet!.cssRules.length,sheets:document.querySelectorAll("style").length}));
+  check(look.display==="flex"&&look.rules>20&&look.sheets===1,"the wallet picker is styled through the nonce: "+JSON.stringify(look));
+  await page.keyboard.press("Escape");
+  await page.getByText("You cancelled the wallet request. Nothing was sent.").first().waitFor({timeout:5000});
+  check(await page.locator(".stellar-wallets-kit").count()===0,"Escape closes the wallet picker");
+  const hosts=[...new Set(sent.filter(r=>r.url.startsWith("http")).map(r=>new URL(r.url).host))];
+  check(hosts.every(h=>h===new URL(base).host||h.endsWith(".stellar.org")),"pages contact only this site and Stellar: "+hosts);
   // An empty request is refused with 400. A missing or blank Origin header would give 403.
   check(await page.evaluate(()=>fetch("/api/channels",{method:"POST",headers:{"content-type":"application/json"},body:"{}"}).then(r=>r.status))===400,"the relay accepts this browser's origin with no-referrer set");
   check(await page.evaluate(()=>fetch("/cdn-cgi/rum",{method:"POST",body:"{}"}).then(()=>false,()=>true)),"the page cannot report to Cloudflare analytics");
