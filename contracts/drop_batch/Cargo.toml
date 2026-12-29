@@ -1,0 +1,15 @@
+[package]
+name = "drop_batch"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+soroban-sdk.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+drop_vault = { path = "../drop_vault" }
