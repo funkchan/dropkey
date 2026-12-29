@@ -21,8 +21,10 @@ export default function Dashboard(){
   return <main className="mx-auto max-w-5xl p-5">
     <Header/><h1>Creator dashboard</h1>
     <code>{address}</code>
-    <button disabled={busy} onClick={()=>load(0)}>{address?"Refresh":"Connect creator wallet"}</button>
-    {!address&&<button disabled={busy} onClick={()=>load(0,true)}>Use passkey for re-drops</button>}
+    <div className="flex flex-wrap gap-3 my-3">
+      <button disabled={busy} onClick={()=>load(0)}>{address?"Refresh":"Connect creator wallet"}</button>
+      {!address&&<button disabled={busy} onClick={()=>load(0,true)}>Use passkey for re-drops</button>}
+    </div>
     {notice}{hash&&<Tx hash={hash}/>}
     {address&&!rows.length&&<p>No drops on this page.</p>}
     {rows.map(d=>{
@@ -30,7 +32,7 @@ export default function Dashboard(){
       const open=d.status[0]==="Open";
       return <section className="panel my-4" key={String(d.id)}>
         <strong>Drop #{String(d.id)} · {open&&expired?"Expired":d.status[0]}</strong>
-        <p>{display(d.terms.per_slot)} {assetName(d.terms.asset)} per slot · {d.terms.slots} funded</p>
+        <p>{display(d.terms.per_slot)} {assetName(d.terms.asset)} per slot · {d.terms.slots} {d.terms.slots===1?"slot":"slots"} funded</p>
         <p>{open?d.remaining+" unclaimed":d.status[0]==="Filled"?"All claimed":"Remaining funds returned"} · {new Date(Number(d.terms.expires_ms)).toLocaleString()}</p>
         {open&&expired&&<button disabled={busy} onClick={()=>run(async c=>{
           if(!confirm("Return "+display(d.units)+" "+assetName(d.terms.asset)+" to "+address+"?"))return;

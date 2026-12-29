@@ -16,11 +16,12 @@ article[data-kind="2"] {background:#0b1324;color:#fb7185}
 article[data-kind="3"] {background:#111827;color:#fbbf24}
 h2 {font-size:clamp(26px,4vw,42px);font-weight:700;margin:24px auto}
 article p {margin-top:12px}
-@media(max-width:640px){button{display:block}button img{margin-bottom:8px}}
+@media(max-width:640px){button[aria-pressed]{display:block}button img{margin-bottom:8px}}
 main {overflow-wrap:anywhere}
 h1 {font-size:clamp(28px,4vw,40px);font-weight:750;letter-spacing:-.035em;margin:24px 0}
 a {text-decoration:underline;text-underline-offset:4px}
 button {min-height:48px;justify-content:center;padding:14px}
+button[aria-pressed] {justify-content:flex-start}
 button.primary {background:#047857;color:#faf9f6;width:100%;margin:12px 0}
 button:disabled {cursor:not-allowed;background:#deddd8;color:#54534e}
 :focus-visible {outline:3px solid #1d4ed8;outline-offset:3px}
@@ -32,6 +33,7 @@ code,small,output,h2 {font-family:"JetBrains Mono",monospace;font-variant-numeri
   .unseal {animation:open-card .4s ease-out}
   @keyframes open-card {from {opacity:0;transform:translateY(12px)}}
 }
+article:is([data-kind="2"],[data-kind="3"]) img {filter:invert(1)}
 article[data-kind="1"] .primary {background:#1d4ed8}
 article[data-kind="2"] .primary {background:#fb7185;color:#090e1a}
 article[data-kind="3"] .primary {background:#fbbf24;color:#090e1a}
