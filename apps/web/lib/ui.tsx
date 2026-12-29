@@ -39,6 +39,12 @@ export function Header({dark=false}:{dark?:boolean}){
   </header>;
 }
 
+export function AssetPicker({value,onChange,disabled}:{value:string;onChange:(asset:string)=>void;disabled?:boolean}){
+  return <label>Asset<select value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>
+    {["USDC","EURC","XLM"].map(x=><option disabled={!config.tokens[x]} key={x}>{x}</option>)}
+  </select></label>;
+}
+
 export function Tx({hash}:{hash:string}){
   return <a href={"https://stellar.expert/explorer/testnet/tx/"+hash} target="_blank" rel="noreferrer">Stellar Expert ↗ {hash.slice(0,10)}…</a>;
 }

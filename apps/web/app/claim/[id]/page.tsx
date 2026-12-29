@@ -4,14 +4,14 @@ import {useParams} from "next/navigation";
 import {display} from "../../../money";
 import {Tx,useAction,chain,useSponsor} from "../../../lib/ui";
 import {assetName} from "../../../lib/config";
-import type {DropState} from "../../../lib/api";
+import type {DropState,Link} from "../../../lib/api";
 
 export default function Claim(){
   const sponsored=useSponsor();
   const {id}=useParams<{id:string}>();
   const [drop,setDrop]=useState<DropState>();
   const [problem,setProblem]=useState("");
-  const [link,setLink]=useState<{seed:string;note:string}>();
+  const [link,setLink]=useState<Link>();
   const [linkProblem,setLinkProblem]=useState("");
   const [hash,setHash]=useState("");
   const [time,setTime]=useState(0);
@@ -34,11 +34,13 @@ export default function Claim(){
     const timer=setInterval(refresh,12000);
     return ()=>{stopped=true;clearInterval(timer);};
   },[id]);
-  function claim(mode:"new"|"connect"){
+  const bound=link?.bound?.to;
+  const byWallet=!!bound?.startsWith("G");
+  function claim(mode:"new"|"connect"|"wallet"){
     void run(async c=>{
       if(!drop||!link)return;
-      const account=await c.passkey(mode);
-      setHash(await c.claim(drop,link.seed,account));
+      const account=mode==="wallet"?await c.wallet():await c.passkey(mode);
+      setHash(await c.claim(drop,link,account));
       history.replaceState(null,"",location.pathname);
     });
   }
@@ -48,19 +50,24 @@ export default function Claim(){
     {hash&&drop?<section className="panel unseal grid gap-5 mt-6">
       <h2>{display(drop.terms.per_slot)} {assetName(drop.terms.asset)} claimed</h2>
       {link?.note&&<p>{link.note}</p>}
-      <p>You paid no network fee.</p><Tx hash={hash}/><a href="/vault">Your Claims</a><a href="/vault#redrop">Re-Drop as Link</a>
+      <p>{byWallet?"Paid to your wallet.":"You paid no network fee."}</p><Tx hash={hash}/><a href="/vault">Your Claims</a><a href="/vault#redrop">Re-Drop as Link</a>
     </section>:problem?<section className="panel mt-6"><p role="alert">{problem}</p></section>:!drop?<section className="panel mt-6"><p>Reading Stellar…</p></section>:
       <article data-kind={drop.terms.occasion}>
         <img className="mx-auto" width="56" src={"/brand/icons/"+["cash-envelope","payout-slip","drop-gift","bounty-trophy"][drop.terms.occasion]+".svg"} alt=""/>
         <h2>{display(drop.terms.per_slot)} {assetName(drop.terms.asset)}</h2>
         {link?.note&&<p>{link.note}</p>}
-        <p>{drop.remaining} of {drop.terms.slots} left</p>
+        {!bound&&<p>{drop.remaining} of {drop.terms.slots} left</p>}
         <p>Expires {new Date(Number(drop.terms.expires_ms)).toLocaleString()}</p>
         {drop.status[0]!=="Open"?<strong>{drop.status[0]==="Filled"?"All claimed":"Returned to the sender"}</strong>:
-          drop.terms.expires_ms<=BigInt(time)?<strong>Expired</strong>:linkProblem?<p role="alert">{linkProblem}</p>:!sponsored?<p>{sponsored===null?"Checking sponsorship…":"Passkey sponsorship unavailable."}</p>:<>
+          drop.terms.expires_ms<=BigInt(time)?<strong>Expired</strong>:linkProblem?<p role="alert">{linkProblem}</p>:byWallet?<>
+            <small>Reserved for {bound}</small>
+            <button className="primary" disabled={busy} onClick={()=>claim("wallet")}>Claim {display(drop.terms.per_slot)} {assetName(drop.terms.asset)} with your wallet</button>
+            <p>Your wallet pays the small network fee.</p>
+          </>:!sponsored?<p>{sponsored===null?"Checking sponsorship…":"Passkey sponsorship unavailable."}</p>:<>
             <small>Zero gas · WebAuthn Passkey</small>
-            <button className="primary" disabled={busy} onClick={()=>claim("new")}>Claim {display(drop.terms.per_slot)} {assetName(drop.terms.asset)} with Passkey</button>
-            <button disabled={busy} onClick={()=>claim("connect")}>Use existing passkey</button>
+            {bound&&<small>Reserved for {bound}</small>}
+            <button className="primary" disabled={busy} onClick={()=>claim(bound?"connect":"new")}>Claim {display(drop.terms.per_slot)} {assetName(drop.terms.asset)} with Passkey</button>
+            {!bound&&<button disabled={busy} onClick={()=>claim("connect")}>Use existing passkey</button>}
           </>}
         {notice}
       </article>}

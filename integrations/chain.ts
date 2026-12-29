@@ -1,4 +1,4 @@
-import { Account, Address, BASE_FEE, Contract, Keypair, Networks, TransactionBuilder,
+import { Account, Address, BASE_FEE, Contract, Keypair, Networks, StrKey, TransactionBuilder,
   hash, nativeToScVal as val, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
 import type { Draft } from "../apps/web/lib/api.ts";
@@ -25,6 +25,7 @@ const reasons:Record<string,string>={
   "claim:3":"This drop has already been fully claimed.",
   "claim:4":"This drop has expired.",
   "claim:5":"This passkey has already claimed from this drop.",
+  "claim:13":"Your wallet has no trustline for this asset. Add it in your wallet, then claim again.",
   "claim:6":"This link does not match the drop. Ask the sender for the full link.",
   "clawback:3":"This drop is already closed.",
   "clawback:10":"This drop has not expired yet.",
@@ -49,9 +50,16 @@ export function createArgs(creator:string,d:Draft,key:Keypair) {
     new xdr.ScMapEntry({key:symbol(k),val:fields[k]})))];
 }
 
-export function claimArgs(vault:string,id:bigint,who:string,key?:Keypair) {
-  const message=xdr.ScVal.scvVec([symbol("dropkey_link_v1"),digest(network),addr(vault),u64(id),addr(who)]);
-  return [u64(id),addr(who),empty,key?bytes(key.sign(message.toXdr())):empty];
+// The vault checks this signature against the drop's link key, so it only works for one address.
+const claimMessage=(vault:string,id:bigint,who:string)=>
+  xdr.ScVal.scvVec([symbol("dropkey_link_v1"),digest(network),addr(vault),u64(id),addr(who)]).toXdr();
+export const signClaim=(vault:string,id:bigint,who:string,key:Keypair):Uint8Array=>key.sign(claimMessage(vault,id,who));
+export const validClaim=(vault:string,id:bigint,who:string,linkKey:Uint8Array,signature:Uint8Array)=>
+  Keypair.fromPublicKey(StrKey.encodeEd25519PublicKey(Buffer.from(linkKey))).verify(claimMessage(vault,id,who),Buffer.from(signature));
+
+export function claimArgs(vault:string,id:bigint,who:string,proof?:Keypair|Uint8Array) {
+  const signature=proof instanceof Keypair?signClaim(vault,id,who,proof):proof;
+  return [u64(id),addr(who),empty,signature?bytes(signature):empty];
 }
 
 export function transaction(source:Account,target:string,method:string,args:xdr.ScVal[]) {

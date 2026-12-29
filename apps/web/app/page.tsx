@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { display, quote } from "../money";
 
-import {Header, Share, useAction} from "../lib/ui";
+import {AssetPicker, Header, Share, useAction} from "../lib/ui";
+import {Payouts} from "./payouts";
 import {config} from "../lib/config";
 import type {Receipt} from "../lib/api";
 
 const kinds = [
   { name:"Cash Link", icon:"cash-envelope", days:7, slots:"1", field:"Personal note" },
-  { name:"Payouts & Refunds", icon:"payout-slip", days:30, slots:"10", field:"Reference ID" },
+  { name:"Payouts & Refunds", icon:"payout-slip", days:30, slots:"1", field:"Reference ID" },
   { name:"Giveaway / Drop", icon:"drop-gift", days:2, slots:"25", field:"Giveaway title" },
   { name:"Bounty / Reward", icon:"bounty-trophy", days:14, slots:"1", field:"Reward title" }
 ];
@@ -23,10 +24,10 @@ export default function Home() {
     <section aria-label="Occasion" className="grid grid-cols-2 gap-3">
       {kinds.map((k,i)=><button key={k.name} disabled={locked} aria-pressed={i===index} onClick={()=>select(i)}>
         <img width="36" alt="" src={`/brand/icons/${k.icon}.svg`}/>
-        <div>{k.name}<small>{k.days} days · {i===0?"Single recipient":i===1?"Batch":i===2?"First come":"Private reward"}</small></div>
+        <div>{k.name}<small>{k.days} days · {i===0?"Single recipient":i===1?"Recipient list":i===2?"First come":"Private reward"}</small></div>
       </button>)}
     </section>
-    <Planner key={index} index={index} lock={lock}/>
+    {index===1?<Payouts days={kinds[1].days} lock={lock}/>:<Planner key={index} index={index} lock={lock}/>}
   </main>;
 }
 
@@ -44,7 +45,7 @@ function Planner({index,lock}:{index:number; lock:(v:boolean)=>void}) {
     <div className="panel grid gap-4">
       <div className="flex gap-3">
         <label className="flex-1 min-w-0">Amount per recipient<input inputMode="decimal" placeholder="0.00" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
-        <label>Asset<select value={asset} onChange={e=>setAsset(e.target.value)}>{["USDC","EURC","XLM"].map(x=><option disabled={!config.tokens[x]} key={x}>{x}</option>)}</select></label>
+        <AssetPicker value={asset} onChange={setAsset}/>
       </div>
       {index!==0 && <label>Recipients<input inputMode="numeric" value={slots} onChange={e=>setSlots(e.target.value)}/></label>}
       <label>{kind.field}<input maxLength={80} value={note} onChange={e=>setNote(e.target.value)}/></label>

@@ -5,8 +5,9 @@ import QRCode from "qrcode";
 import type { Chain, Config, DropState } from "../apps/web/lib/api.ts";
 import {appOrigin} from "../apps/web/lib/origin.ts";
 import {openAccount,resume,unfinished} from "./account.ts";
+import {boundFragment,openFragment,openLink} from "./links.ts";
 import { Keypair, TransactionBuilder, addr, claimArgs, confirmed, createArgs, empty,
-  i128, matches, network, prepared, read, server, simulate, submit, u32, u64, url, xdr, scValToNative } from "./chain.ts";
+  i128, network, prepared, read, server, simulate, submit, u32, u64, url, xdr, scValToNative } from "./chain.ts";
 
 let initialized=false;
 // The smart account checks one context rule per authorized call. Rule 0 is its default passkey rule.
@@ -24,6 +25,7 @@ export function connect(config:Config):Chain {
     const {events}=await server.getEvents({startLedger:Math.max(1,sequence-10000),limit:1,filters:[{type:"contract",contractIds:[contract]}]});
     return events[0]&&{hash:events[0].txHash,ledger:events[0].ledger};
   }
+  const claimUrl=(id:bigint,fragment:string)=>origin+"/claim/"+id+"#"+fragment;
   async function signed(owner:string,method:string,args:xdr.ScVal[]){
     const tx=await prepared(owner,vault,method,args);
     const {signedTxXdr}=await wallets.signTransaction(tx.toXdr(),{networkPassphrase:network,address:owner});
@@ -76,9 +78,21 @@ export function connect(config:Config):Chain {
       const args=createArgs(creator,draft,key);
       const receipt=account?await sponsored(vault,"create",args):await signed(creator,"create",args);
       if(typeof receipt.value!=="bigint")throw Error("No drop ID returned. Check "+receipt.hash);
-      // The fragment never reaches a server. It carries the key and the note, which only exists on-chain as a hash.
-      const link=origin+"/claim/"+receipt.value+"#"+key.secret()+(draft.note?"."+encodeURIComponent(draft.note):"");
+      const link=claimUrl(receipt.value,openFragment(key,draft.note));
       return {url:link,hash:receipt.hash,qr:await QRCode.toDataURL(link,{width:256,margin:4})};
+    },
+    // One drop per distinct amount, one slot per recipient. The link key signs each recipient's
+    // claim and is then dropped, so nobody can sign for another address.
+    async payout(draft,rows,onFunded){
+      const creator=await this.wallet();
+      const groups=new Map<bigint,string[]>();
+      for(const {to,amount} of rows)groups.set(amount,[...groups.get(amount)??[],to]);
+      for(const [amount,recipients] of groups){
+        const key=Keypair.random();
+        const {value:id,hash}=await signed(creator,"create",createArgs(creator,{...draft,amount,slots:recipients.length},key));
+        if(typeof id!=="bigint")throw Error("No drop ID returned. Check "+hash);
+        onFunded(recipients.map(to=>({to,amount,id,hash,url:claimUrl(id,boundFragment(vault,id,to,key,draft.note))})));
+      }
     },
     get,
     async owned(creator,offset){
@@ -94,24 +108,11 @@ export function connect(config:Config):Chain {
       const result=creator.startsWith("C")?await sponsored(vault,"clawback",args):await signed(creator,"clawback",args);
       return result.hash;
     },
-    openLink(d,fragment){
-      if(d.terms.code_hash)throw Error("This drop needs a separate code, which this page does not support yet.");
-      const dot=fragment.indexOf(".");
-      const seed=dot<0?fragment:fragment.slice(0,dot);
-      if(d.terms.link_key){
-        if(!seed)throw Error("This link is incomplete. Open the full link from the sender, including everything after the #.");
-        let key:Keypair|undefined;
-        try{key=Keypair.fromSecret(seed);}catch{/* reported below */}
-        if(!key?.rawPublicKey().every((b:number,i:number)=>b===d.terms.link_key?.[i]))
-          throw Error("This link does not match the drop. Ask the sender for the full link.");
-      }
-      let note="";
-      try{note=dot<0?"":decodeURIComponent(fragment.slice(dot+1));}catch{/* an altered note is not shown */}
-      return {seed,note:note&&matches(note,d.terms.metadata_hash)?note:""};
-    },
-    async claim(d,seed,account){
-      const key=d.terms.link_key?Keypair.fromSecret(seed):undefined;
-      return (await sponsored(vault,"claim",claimArgs(vault,d.id,account,key))).hash;
+    openLink:(d,fragment)=>openLink(vault,d,fragment),
+    async claim(d,link,account){
+      if(link.bound&&link.bound.to!==account)throw Error("This payment is reserved for "+link.bound.to+". You are signed in as "+account+".");
+      const args=claimArgs(vault,d.id,account,link.bound?.signature??(link.seed?Keypair.fromSecret(link.seed):undefined));
+      return (account.startsWith("C")?await sponsored(vault,"claim",args):await signed(account,"claim",args)).hash;
     },
     async balances(account){
       return Promise.all(Object.entries(tokens).map(async([name,asset]):Promise<[string,bigint]>=>{
