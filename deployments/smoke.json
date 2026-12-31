@@ -1,0 +1,20 @@
+{
+  "vault": "CB6PJ34IN72YDGLVFJQ2ZRUCYSDTJKNLC7B7ZAN54KUVYFMYPZGH2RIS",
+  "transactions": {
+    "create": {
+      "hash": "f4075a299f50b23ca59138a74517704c5ed2d5e771dbb46002b70d009e084946",
+      "ledger": 6506629,
+      "returnValue": "2"
+    },
+    "claim": {
+      "hash": "73117f5dfe98fafeb6b51357109ddf882b7cf10d521a5524626fe3bed154341a",
+      "ledger": 6506630,
+      "returnValue": "10000000"
+    },
+    "clawback": {
+      "hash": "4ada34768993d5a6df614a8b5af952810e23e82a8be09524ac3beb16ab9d249c",
+      "ledger": 6506649,
+      "returnValue": "10000000"
+    }
+  }
+}

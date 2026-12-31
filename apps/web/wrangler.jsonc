@@ -1,0 +1,30 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "dropkey",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {"directory": ".open-next/assets", "binding": "ASSETS"},
+  // Passkeys are tied to this hostname, so the Worker is served from nowhere else.
+  "routes": [{"pattern": "dropkey.funkchan.net", "custom_domain": true}],
+  "workers_dev": false,
+  "preview_urls": false,
+  "secrets": {"required": ["CHANNELS_API_KEY"]},
+  // Counts sponsored requests. Cloudflare's rate-limit bindings count per machine, so bursts got past them.
+  "durable_objects": {"bindings": [
+    {"name": "RELAY_LIMITER", "class_name": "RelayLimiter"},
+    // Remembers which transaction created each passkey account, so people can sign in from a new device.
+    {"name": "ACCOUNTS", "class_name": "AccountDirectory"},
+    // Single-use challenges for that sign-in.
+    {"name": "CHALLENGES", "class_name": "Challenges"},
+    // The daily fee budget for claims from ordinary wallets.
+    {"name": "CLAIM_FEES", "class_name": "ClaimFees"}
+  ]},
+  "migrations": [
+    {"tag": "v1", "new_sqlite_classes": ["RelayLimiter"]},
+    {"tag": "v2", "new_sqlite_classes": ["AccountDirectory"]},
+    {"tag": "v3", "new_sqlite_classes": ["Challenges", "ClaimFees"]}
+  ],
+  // Invocation logs would record request URLs, which contain claim ids.
+  "observability": {"enabled": true, "logs": {"enabled": true, "invocation_logs": false}}
+}

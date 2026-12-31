@@ -3,19 +3,25 @@
   "private": true,
   "scripts": {
     "build": "next build --webpack",
-    "start": "next start"
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test *.test.mjs"
   },
   "dependencies": {
-    "next": "16.5.1",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "tailwindcss": "4.3.3",
-    "@tailwindcss/postcss": "4.3.3"
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
+    "@fontsource-variable/plus-jakarta-sans": "^6.0.1",
+    "@tailwindcss/postcss": "4.3.5",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5"
   },
   "devDependencies": {
-    "typescript": "5.9.3",
+    "@opennextjs/cloudflare": "1.21.2",
     "@types/node": "22.20.3",
-    "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0"
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3",
+    "wrangler": "4.177.0"
   }
 }

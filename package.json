@@ -5,11 +5,20 @@
     "apps/web"
   ],
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.18"
   },
   "scripts": {
     "judge": "sh scripts/judge.sh",
     "test": "node --experimental-strip-types --test apps/web/*.test.mjs",
-    "build": "npm run build -w apps/web"
+    "build": "npm run build -w apps/web",
+    "preview": "sh scripts/worker.sh preview",
+    "build:worker": "sh scripts/worker.sh build",
+    "deploy": "sh scripts/worker.sh deploy",
+    "stellar": "npm ci --prefix integrations && npm run build --prefix integrations",
+    "smoke": "node --experimental-strip-types scripts/smoke-testnet.ts",
+    "typecheck": "npm run typecheck -w apps/web && npm run check --prefix integrations"
+  },
+  "overrides": {
+    "terser": "^5.51.4"
   }
 }
