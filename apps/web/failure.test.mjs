@@ -17,7 +17,7 @@ test("other errors never show their own text",()=>{
     assert(message!==generic&&!message.includes(text),name);
     assert.equal(describe(Error(text,{cause:named(name)})).message,message,name+" inside another error");
   }
-  assert.match(describe(TypeError("Failed to fetch https://internal")).message,/^Dropkey couldn’t reach Stellar/);
+  assert.match(describe(TypeError("Failed to fetch https://internal")).message,/^Handavi couldn’t reach Stellar/);
 });
 test("a circle of causes ends",()=>{
   const e=Error("x");e.cause=e;

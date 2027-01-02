@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {useParams} from "next/navigation";
 import {display} from "../../../money";
-import {Copy,DropCard,Icon,Paused,Perks,Problem,Submit,Tx,useAction,chain,useSponsor} from "../../../lib/ui";
+import {Copy,DropCard,Icon,Paused,Perks,Problem,Submit,Tx,Wordmark,useAction,chain,useSponsor} from "../../../lib/ui";
 import {describe,type Failure} from "../../../lib/failure";
 import {assetName} from "../../../lib/config";
 import {short,timeLeft,when} from "../../../lib/format";
@@ -98,8 +98,8 @@ export default function Claim(){
     const face={occasion:terms.occasion,amount,asset,note:link?.note};
     if(hash)return <DropCard {...face} claimed corner={<><Icon name="check"/>Claimed</>}>
       <p>{byWallet?"Paid to your wallet.":"It’s in your account."}{!paidFee&&" You paid no network fee."}</p>
-      {!byWallet&&<a className="button primary" href="/vault">Open Your Claims</a>}
-      <div className="actions">{byWallet?<a className="button" href="/">Send money by link</a>:<a className="button" href="/vault#redrop">Re-Drop as Link</a>}<Tx button hash={hash}/></div>
+      {!byWallet&&<a className="button" href="/vault">Open Your Claims</a>}
+      <div className="actions">{byWallet?<a className="button" href="/">Send money by link</a>:<a className="button primary" href="/vault#redrop">Re-Drop as Link</a>}<Tx button hash={hash}/></div>
     </DropCard>;
     if(!open)return <DropCard {...face} corner={drop.status[0]==="Filled"?"All claimed":"Returned"}>
       <p>{drop.status[0]==="Filled"?"Nothing is left in this drop. If you claimed it, the money is in your account.":"The sender took this drop back. Ask them for a new link."}</p>
@@ -130,7 +130,7 @@ export default function Claim(){
     </DropCard>;
   }
   return <main className="claim">
-    <img width="140" className="mx-auto" src="/brand/dropkey-lockup-light.svg" alt="Dropkey"/>
+    <Wordmark/>
     <small>Stellar Testnet</small>
     <h1 className="sr-only">Claim your drop</h1>
     <div className="sr-only">{status}</div>

@@ -2,6 +2,7 @@
 import {DurableObject} from "cloudflare:workers";
 import app from "./.open-next/worker.js";
 import {admit,issue,newChallenge,redeem,reserve} from "./lib/relay-limit.ts";
+import {oldHostRedirect} from "./lib/redirect.ts";
 
 // A single object holds the counts, so every Worker instance and location shares them.
 export class RelayLimiter extends DurableObject{
@@ -40,7 +41,7 @@ export class Challenges extends DurableObject{
   alarm(){this.ctx.storage.kv.delete("open");}
 }
 
-// What Dropkey has spent today on claims from ordinary wallets, and which transactions it already sent.
+// What Handavi has spent today on claims from ordinary wallets, and which transactions it already sent.
 export class ClaimFees extends DurableObject{
   reserve(hash,fee){
     const {storage}=this.ctx,next=reserve(storage.kv.get("book"),hash,fee,Date.now());
@@ -53,6 +54,8 @@ export class ClaimFees extends DurableObject{
 // own Cache-Control on error pages, so this is done here for every HTML response.
 export default {
   async fetch(request,env,context){
+    const redirect=oldHostRedirect(request);
+    if(redirect)return redirect;
     const response=await app.fetch(request,env,context);
     if(!response.headers.get("content-type")?.startsWith("text/html"))return response;
     const page=new Response(response.body,response);

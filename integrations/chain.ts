@@ -148,7 +148,7 @@ export async function usedKeys(vault:string):Promise<Set<string>>{
     xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({contract,durability,key})))))).entries.flatMap(({val:entry})=>
     entry.type==="contractData"?[entry.value.val]:[]);
   const [instance]=await entries(xdr.ScVal.scvLedgerKeyContractInstance());
-  if(instance?.type!=="scvContractInstance")throw notice("Dropkey couldn’t check the existing drops, so nothing was sent. Try again in a moment.");
+  if(instance?.type!=="scvContractInstance")throw notice("Handavi couldn’t check the existing drops, so nothing was sent. Try again in a moment.");
   // The vault counts up from 1 and stores the next id. It has none before the first drop.
   const next=instance.value.storage?.find(({key})=>scValToNative(key)?.[0]==="NextId");
   const count=next?Number(scValToNative(next.val))-1:0;

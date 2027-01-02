@@ -25,7 +25,7 @@ const who=recipient.publicKey();
 const before=await balance(who);
 const expires=BigInt(Math.floor(Date.now()/1000)+90)*1000n;
 const amount=10000000n;
-const {value:id}=await invoke(creator,"create",createArgs(creator.publicKey(),{occasion:0,asset,amount,slots:2,expires,note:"Dropkey smoke"},link));
+const {value:id}=await invoke(creator,"create",createArgs(creator.publicKey(),{occasion:0,asset,amount,slots:2,expires,note:"Handavi smoke"},link));
 assert(typeof id==="bigint");
 assert.equal(await balance(vault),initial+2n*amount);
 const claim=await invoke(recipient,"claim",claimArgs(vault,id,who,link));

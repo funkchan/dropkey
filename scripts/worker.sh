@@ -10,7 +10,7 @@ set +a
 unset CHANNELS_API_KEY
 case "${1:-}" in
   preview) export NEXT_PUBLIC_APP_URL=http://localhost:8787 ;;
-  build|deploy) export NEXT_PUBLIC_APP_URL=https://dropkey.funkchan.net ;;
+  build|deploy) export NEXT_PUBLIC_APP_URL=https://handavi.funkchan.net ;;
   *) echo "Usage: scripts/worker.sh preview|build|deploy" >&2; exit 1 ;;
 esac
 npm run stellar

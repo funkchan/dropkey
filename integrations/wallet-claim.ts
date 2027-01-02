@@ -9,7 +9,7 @@ export const maxFee=500_000n;
 // Channels refuses anything that stays valid for more than a minute.
 export const maxSeconds=60;
 
-// The one transaction from an ordinary wallet that Dropkey pays for: a claim on the vault, signed by the
+// The one transaction from an ordinary wallet that Handavi pays for: a claim on the vault, signed by the
 // account it pays, on testnet, with a small fee and about a minute to live.
 export function walletClaim(envelope:unknown,vault:string,now=Date.now()){
   if(typeof envelope!=="string")throw new Refusal("malformed request");

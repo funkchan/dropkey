@@ -6,7 +6,7 @@ import {scValToNative,xdr} from "@stellar/stellar-sdk";
 import type {Draft} from "../apps/web/lib/api.ts";
 import {hasNote,together} from "../apps/web/lib/drops.ts";
 import {Keypair,batchArgs,createArgs,draftTerms,hash,keyMessage,linkVersion,matches,network,newNonce,server,signClaim,usedKeys,validClaim,type Terms} from "./chain.ts";
-import {distinctKeys,linkKey,linkMessage,messageSecret,passkeyInput,versionsOf} from "./keys.ts";
+import {distinctKeys,linkKey,linkMessage,messageOrigin,messageSecret,passkeyInput,versionsOf} from "./keys.ts";
 import {openFragment} from "./links.ts";
 
 const vault="CB6PJ34IN72YDGLVFJQ2ZRUCYSDTJKNLC7B7ZAN54KUVYFMYPZGH2RIS";
@@ -31,6 +31,8 @@ test("the message names the site, the network and what the signature can do",()=
   for(const line of ["This signature can rebuild all your Dropkey links — only sign on dropkey.funkchan.net","It moves no money.","Purpose: rebuild claim links",
     "Version: 3","Site: https://dropkey.funkchan.net","Vault: "+vault,"Network: Stellar Testnet ("+network+")"])assert(lines.includes(line),line);
   assert.equal(new Set([1,2,3].map(v=>linkMessage("https://dropkey.test",vault,v))).size,3);
+  assert.equal(messageOrigin("https://handavi.funkchan.net"),"https://dropkey.funkchan.net");
+  assert.equal(linkMessage(messageOrigin("https://handavi.funkchan.net"),vault),linkMessage("https://dropkey.funkchan.net",vault));
 });
 test("a key can be made again from what the vault stores, without the note",async()=>{
   const secret=new Uint8Array(sign());

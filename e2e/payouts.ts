@@ -36,7 +36,7 @@ try{
   const {page}=await open(browser,{wallet:{key:sender,asked}});
   await page.goto(base,{waitUntil:"networkidle"});
   await page.getByRole("button",{name:"Payouts & Refunds"}).click();
-  const file=join(mkdtempSync(join(tmpdir(),"dropkey-")),"payouts.csv");
+  const file=join(mkdtempSync(join(tmpdir(),"handavi-")),"payouts.csv");
   writeFileSync(file,"address,amount\n"+alice.publicKey()+",3\n"+bob.publicKey()+",4.5\n"+passkey+",3\n");
   await page.getByLabel(/upload a CSV/).setInputFiles(file);
   await page.getByLabel("Asset").selectOption("XLM");

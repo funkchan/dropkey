@@ -281,7 +281,7 @@ try{
   await step("not found",async()=>{
     const {page}=await open(browser);
     await page.goto(base+"/not-a-page");
-    check(await page.title()==="Page not found · Dropkey","the not-found page has its own title");
+    check(await page.title()==="Page not found · Handavi","the not-found page has its own title");
     await capture(page,"40-not-found");
   });
   await step("dashboard empty",async()=>{
