@@ -159,7 +159,7 @@ try{
     check(await found.getAttribute("title")===account,"a new device opens the same account with the synced passkey");
     await second.page.getByText("2.00",{exact:true}).first().waitFor({timeout:30000});
     const hosts=[...new Set(sent.filter(r=>r.url.startsWith("http")).map(r=>new URL(r.url).host))];
-    check(hosts.every(h=>h===new URL(base).host||h.endsWith(".stellar.org"))&&["challenge","account"].every(path=>sent.filter(r=>r.url===base+"/api/lookup/"+path).length===1),"the account came from Dropkey's own lookup, after one signed challenge: "+hosts);
+    check(hosts.every(h=>h===new URL(base).host||h.endsWith(".stellar.org"))&&["challenge","account"].every(path=>sent.filter(r=>r.url===base+"/api/lookup/"+path).length===1),"the account came from Handavi's own lookup, after one signed challenge: "+hosts);
     await second.page.getByLabel("Amount").fill("1");
     await second.page.getByRole("button",{name:/Re-Drop/}).click();
     await second.page.getByRole("button",{name:"Create link"}).click();
@@ -176,7 +176,7 @@ try{
       privateKey:Buffer.from(await crypto.subtle.exportKey("pkcs8",privateKey)).toString("base64"),userHandle:Buffer.from("someone").toString("base64"),signCount:0});
     await page.goto(base+"/vault",{waitUntil:"networkidle"});
     await page.getByRole("button",{name:/Sign in/}).click();
-    await page.getByText("This passkey has no Dropkey account yet. Claim a drop to create one, or choose another passkey.").waitFor({timeout:30000});
+    await page.getByText("This passkey has no Handavi account yet. Claim a drop to create one, or choose another passkey.").waitFor({timeout:30000});
     check(true,"an unknown passkey is explained");
     await shoot(page,"20-vault-error-unknown-passkey");
   });

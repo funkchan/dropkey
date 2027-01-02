@@ -1,7 +1,7 @@
 import {readFile} from "node:fs/promises";
 import {build} from "esbuild";
 
-// smart-account-kit names a third-party indexer as its default. Dropkey has its own lookup, so the
+// smart-account-kit names a third-party indexer as its default. Handavi has its own lookup, so the
 // addresses are taken out and the build stops if they ever come back.
 const ownLookup={name:"own-lookup",setup({onLoad}){
   onLoad({filter:/smart-account-kit[\\/]dist[\\/]indexer\.js$/},async({path})=>

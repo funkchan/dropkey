@@ -164,7 +164,7 @@ export default function Dashboard(){
       </>:shared.qr?<>
         <p>Anyone with this link or QR code can claim.{shared.noteLost&&" This browser doesn’t have your note, so the link leaves it out."}</p>
         <PrivateLink url={shared.links[0].url} qr={shared.qr}/>
-        <a className="button" href={shared.qr} download="dropkey-qr.png">Download QR</a>
+        <a className="button" href={shared.qr} download="handavi-qr.png">Download QR</a>
       </>:<>
         <p>Each link only pays the address beside it.{shared.noteLost&&" This browser doesn’t have your reference ID, so the links leave it out."}</p>
         <PaymentList rows={shared.links} asset={assetName(shared.drops[0].terms.asset)} links={shared.links}/>

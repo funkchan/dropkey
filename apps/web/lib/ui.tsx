@@ -44,10 +44,15 @@ export function Submit({label,icon,children,...props}:{label?:string;icon?:strin
   </button>;
 }
 
+export function Wordmark({dark=false}:{dark?:boolean}){
+  // Ready for an SVG mark at /brand/handavi-mark.svg; until then the name is the wordmark.
+  return <a href="/" className={"wordmark"+(dark?" dark":"")}>Handavi</a>;
+}
+
 export function Header({dark=false}:{dark?:boolean}){
   const path=usePathname();
   return <header className="flex flex-wrap justify-between gap-4 items-center">
-    <a href="/"><img width="140" src={`/brand/dropkey-lockup-${dark?"dark":"light"}.svg`} alt="Dropkey"/></a>
+    <Wordmark dark={dark}/>
     <nav className="flex gap-4">{[["/","Create"],["/dashboard","Dashboard"],["/vault","Your Claims"]].map(([href,name])=>
       <a key={href} href={href} aria-current={path===href?"page":undefined}>{name}</a>)}</nav>
     <small className="pill">Stellar Testnet</small>
@@ -135,7 +140,7 @@ export function Share({drop:{receipt,occasion,amount,asset,note,days},again}:{dr
       <p>Anyone with this link or QR code can claim. {receipt.recoverable?"You can get it again from your dashboard.":"Save it now: this wallet or passkey can’t make it again."}</p>
       <PrivateLink url={receipt.url} qr={receipt.qr}/>
       <div className="actions">
-        <a className="button" href={receipt.qr} download="dropkey-qr.png">Download QR</a>
+        <a className="button" href={receipt.qr} download="handavi-qr.png">Download QR</a>
         <a className="button" href={receipt.url} target="_blank" rel="noreferrer">Open claim page</a>
         <a className="button" href="/dashboard" target={receipt.recoverable?undefined:"_blank"} rel="noreferrer">View in Dashboard</a>
         <Tx button hash={receipt.hash}/>

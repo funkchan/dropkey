@@ -14,6 +14,11 @@ import {Keypair,keyMessage,linkVersion,network,newNonce,type Terms} from "./chai
 // Versions 1 and 2 had no nonce. They only show older links again and can go once those drops have expired.
 export const versionsOf=(t:Terms)=>salted(t.metadata_hash)?[linkVersion]:[2,1];
 
+// Wallet signatures keep naming the original site so links funded there can still be made again.
+export const signedSite="https://dropkey.funkchan.net";
+export const liveSite="https://handavi.funkchan.net";
+export const messageOrigin=(origin:string)=>origin===liveSite?signedSite:origin;
+
 // Whoever holds this signature can claim the sender's open drops, so the text names the one site to sign it on.
 export const linkMessage=(origin:string,vault:string,version=linkVersion)=>(version>2?[
   "Dropkey claim links","",
@@ -60,5 +65,5 @@ export async function distinctKeys<T extends Draft>(drafts:T[],derive:(draft:T)=
     const keys=new Set(made.map(({key})=>Buffer.from(key.rawPublicKey()).toString("hex")));
     if(keys.size===made.length&&![...keys].some(key=>used.has(key)))return made;
   }
-  throw notice("Dropkey couldn’t make a link that differs from every other drop’s, so nothing was sent. Reload the page and try again.");
+  throw notice("Handavi couldn’t make a link that differs from every other drop’s, so nothing was sent. Reload the page and try again.");
 }

@@ -22,7 +22,7 @@ export default function Home() {
     <Header/>
     <h1 className="text-4xl md:text-5xl font-bold tracking-tight my-9">Send money by link.<br/><span className="accent">Claimed in one tap.</span></h1>
     <section aria-label="Occasion" className="grid grid-cols-2 gap-3">
-      {kinds.map((k,i)=><button className="occasion" key={k.name} disabled={locked} aria-pressed={i===index} onClick={()=>select(i)}>
+      {kinds.map((k,i)=><button className="occasion" data-kind={i} key={k.name} disabled={locked} aria-pressed={i===index} onClick={()=>select(i)}>
         <img width="36" alt="" src={`/brand/icons/${k.icon}.svg`}/>
         <div>{k.name}<small>{k.days} days · {i===0?"Single recipient":i===1?"Recipient list":i===2?"First come":"Private reward"}</small></div>
       </button>)}

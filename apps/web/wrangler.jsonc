@@ -1,12 +1,15 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "dropkey",
+  "name": "handavi",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-17",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {"directory": ".open-next/assets", "binding": "ASSETS"},
-  // Passkeys are tied to this hostname, so the Worker is served from nowhere else.
-  "routes": [{"pattern": "dropkey.funkchan.net", "custom_domain": true}],
+  // Passkeys are tied to this hostname. The old host only redirects here.
+  "routes": [
+    {"pattern": "handavi.funkchan.net", "custom_domain": true},
+    {"pattern": "dropkey.funkchan.net", "custom_domain": true}
+  ],
   "workers_dev": false,
   "preview_urls": false,
   "secrets": {"required": ["CHANNELS_API_KEY"]},

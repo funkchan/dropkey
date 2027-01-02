@@ -51,7 +51,7 @@ try{
   await p.locator("[aria-live=polite]").getByText("Copied",{exact:true}).waitFor({state:"attached",timeout:3000});
   check(await p.evaluate(()=>navigator.clipboard.readText())===link,"copy button copies the link and announces it");
   const [saved]=await Promise.all([p.waitForEvent("download"),p.getByRole("link",{name:"Download QR"}).click()]);
-  check(saved.suggestedFilename()==="dropkey-qr.png","the QR code downloads without the claim id in its name");
+  check(saved.suggestedFilename()==="handavi-qr.png","the QR code downloads without the claim id in its name");
   const createHash=(await p.locator('a[href*="stellar.expert"]').first().getAttribute("href")??"").split("/").pop()!;
   await redact(p,link);
   await shoot(p,prefix+"04-share-success");

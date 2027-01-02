@@ -3,8 +3,8 @@
 import {base,check,clean,issues,launch,open,record} from "./harness.ts";
 
 // A claim page's title never contains the drop's id.
-const titles:Record<string,string>={"/":"Dropkey · Send money by link","/dashboard":"Dashboard · Dropkey","/vault":"Your Claims · Dropkey",
-  "/claim/1":"Claim your drop · Dropkey","/not-a-page":"Page not found · Dropkey"};
+const titles:Record<string,string>={"/":"Handavi · Send money by link","/dashboard":"Dashboard · Handavi","/vault":"Your Claims · Handavi",
+  "/claim/1":"Claim your drop · Handavi","/not-a-page":"Page not found · Handavi"};
 for(const path of Object.keys(titles)){
   const [a,b]=await Promise.all([fetch(base+path),fetch(base+path)]);
   const html=await a.text(),header=(name:string)=>a.headers.get(name)??"";
@@ -23,19 +23,23 @@ for(const path of Object.keys(titles)){
   check(title===titles[path],path+" is titled "+title);
   check(header("x-content-type-options")==="nosniff",path+" sends nosniff");
   const tag=(name:string)=>[...html.matchAll(/<meta (?:property|name)="([^"]+)" content="([^"]*)"/g)].filter(m=>m[1]===name).map(m=>m[2]).join("|");
-  const site="https://dropkey.funkchan.net",card=site+"/brand/dropkey-social-1200x630.png";
+  const site="https://handavi.funkchan.net",card=site+"/brand/handavi-social-1200x630.png";
   const expected:Record<string,string>={"og:title":title??"","twitter:title":title??"","og:url":path==="/"||path==="/not-a-page"?site:site+path,
     "og:image":card,"twitter:image":card,"og:image:width":"1200","og:image:height":"630","twitter:card":"summary_large_image"};
   for(const [name,value] of Object.entries(expected))check(tag(name).replace(/\/$/,"")===value,path+" has "+name+": "+tag(name));
   check(tag("og:description").length>40&&tag("og:description")===tag("description")&&tag("twitter:description")===tag("description"),path+" has a description");
-  check(tag("og:image:alt").startsWith("Dropkey.")&&tag("twitter:image:alt")===tag("og:image:alt"),path+" describes its image");
+  check(tag("og:image:alt").startsWith("Handavi.")&&tag("twitter:image:alt")===tag("og:image:alt"),path+" describes its image");
   check(!/yield|quantum/i.test(html),path+" promises no yield or post-quantum vault");
 }
 
-for(const [path,width,height] of [["/brand/dropkey-social-1200x630.png",1200,630],["/brand/dropkey-social-1280x640.png",1280,640],["/wallets/xbull.png",0,0],["/wallets/other.png",0,0]] as const){
+for(const [path,width,height] of [["/brand/handavi-social-1200x630.png",1200,630],["/brand/handavi-social-1280x640.png",1280,640],["/wallets/xbull.png",0,0],["/wallets/other.png",0,0]] as const){
   const reply=await fetch(base+path),bytes=Buffer.from(await reply.arrayBuffer());
   check(reply.headers.get("x-content-type-options")==="nosniff"&&reply.headers.get("content-type")==="image/png",path+" is a PNG with nosniff");
   if(width)check(bytes.readUInt32BE(16)===width&&bytes.readUInt32BE(20)===height,path+" is "+width+" by "+height);
+}
+{
+  const reply=await fetch(base+"/favicon.ico"),bytes=Buffer.from(await reply.arrayBuffer());
+  check(reply.ok&&reply.headers.get("x-content-type-options")==="nosniff"&&/icon|ico/.test(reply.headers.get("content-type")??"")&&bytes.length>16,"/favicon.ico is a real icon with nosniff");
 }
 
 const browser=await launch();

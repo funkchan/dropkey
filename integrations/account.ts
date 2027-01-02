@@ -39,7 +39,7 @@ export async function openAccount(kit:Kit,storage:Pick<StorageAdapter,"update">,
   if(pending&&(pending.deploymentStatus!=="occupied"||await birth(pending.contractId)))return resume(kit,storage,pending,birth);
   let problem:unknown;
   try{
-    const created=await kit.createWallet("Dropkey","Dropkey Testnet",{autoSubmit:true});
+    const created=await kit.createWallet("Handavi","Handavi Testnet",{autoSubmit:true});
     if(created.submitResult?.success)return created.contractId;
   }catch(e){problem=e;}
   // The sponsor can be slow, so try once more. A closed passkey prompt saves nothing and keeps its own message.

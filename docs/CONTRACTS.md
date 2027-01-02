@@ -1,4 +1,4 @@
-# Dropkey vault
+# Handavi vault
 
 [Vault implementation](../contracts/drop_vault/src/lib.rs) and [SAC lifecycle tests](../contracts/drop_vault/tests/lifecycle.rs). The vault is [deployed on testnet](../deployments/testnet.json) and its lifecycle has been [run there](../deployments/smoke.json).
 
@@ -50,7 +50,7 @@ Before funding, the app also compares each new public key with the key of every 
 
 The drop id is not part of the seed, because the vault assigns the id after it receives the public key. The signature for each claim does cover the network, vault, drop id and recipient, so it works for one address on one drop.
 
-The root secret stays in page memory and is never stored or sent. Whoever obtains it can open all of the sender's open shared links, so sign the message only on Dropkey's own site. A wallet or passkey that cannot produce a repeatable secret gets a random seed, and the app says that the link cannot be shown again.
+The root secret stays in page memory and is never stored or sent. Whoever obtains it can open all of the sender's open shared links, so sign the message only on Handavi's own site. A wallet or passkey that cannot produce a repeatable secret gets a random seed, and the app says that the link cannot be shown again.
 
 `linkVersion` in [chain.ts](../integrations/chain.ts) is part of the message, the PRF input and the info field. Raising it gives all later links new keys. It does not revoke links that are already funded. Their public keys are fixed on-chain, and the vault has no way to change a key or cancel early. The app can still show links from versions 1 and 2 again, for which it asks for that version's signature. Those versions had no nonce, and their metadata field is the SHA-256 of the note.
 

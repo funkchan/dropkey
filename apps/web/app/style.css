@@ -13,6 +13,9 @@ a {text-decoration:underline;text-underline-offset:4px}
 nav a {text-decoration:none;padding:6px 2px;border-bottom:2px solid transparent}
 nav a:hover {border-color:currentColor}
 nav a[aria-current] {color:var(--cobalt);border-color:currentColor;font-weight:700}
+.wordmark {font-weight:800;font-size:28px;letter-spacing:-.04em;text-decoration:none;color:inherit}
+.wordmark.dark {color:#faf9f6}
+.claim .wordmark {display:inline-block}
 code,output,.sum,.money,.corner,.amount small {font-family:var(--mono);font-variant-numeric:tabular-nums}
 .accent {color:var(--cobalt)}
 .icon {display:inline-block;flex:none;width:20px;height:20px;background:currentColor;mask:center/contain no-repeat}
@@ -42,7 +45,10 @@ button[aria-busy=true] {cursor:progress}
 .stack {display:grid;align-items:center;justify-items:center}
 .stack>* {grid-area:1/1;display:inline-flex;align-items:center;gap:8px}
 button.occasion {justify-content:flex-start;gap:16px;text-align:left;border-radius:20px;padding:clamp(14px,2vw,26px)}
-button.occasion[aria-pressed=true] {background:#eaf6f0;box-shadow:inset 0 0 0 2px var(--green)}
+button.occasion[aria-pressed=true][data-kind="0"] {background:#eaf6f0;box-shadow:inset 0 0 0 2px #047857}
+button.occasion[aria-pressed=true][data-kind="1"] {background:#eff4ff;box-shadow:inset 0 0 0 2px var(--cobalt)}
+button.occasion[aria-pressed=true][data-kind="2"] {background:#0b1324;color:#faf9f6;box-shadow:inset 0 0 0 2px #fb7185}
+button.occasion[aria-pressed=true][data-kind="3"] {background:#111827;color:#faf9f6;box-shadow:inset 0 0 0 2px #fbbf24}
 @media(max-width:640px){button.occasion {display:block}button.occasion img {margin-bottom:8px}}
 input,select,textarea {width:100%;display:block;border:1px solid #767676;border-radius:10px;padding:12px;margin-top:5px;font-family:var(--mono);font-variant-numeric:tabular-nums}
 textarea {resize:vertical}
@@ -102,7 +108,7 @@ article[data-kind="loading"] :is(.pill .icon,button .icon) {background:none}
 .qr img {border-radius:10px}
 .payments {display:grid;gap:8px;max-height:420px;overflow:auto}
 .payments li,.activity {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;border-bottom:1px solid var(--line);padding:8px 0}
-.payments .money {color:var(--green)}
+.payments .money {color:var(--cobalt)}
 .address {display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .address code {font-weight:700}
 

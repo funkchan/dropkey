@@ -13,7 +13,7 @@ const passkeys:Record<string,string>={
   SecurityError:"This browser didn’t allow a passkey here. Open this page in Safari or Chrome and try again.",
   InvalidStateError:"This device already has that passkey. Sign in with it instead."
 };
-const account="This account can’t be opened on this device. Open Dropkey on the device you first claimed with.";
+const account="This account can’t be opened on this device. Open Handavi on the device you first claimed with.";
 const accounts=["WalletProvenanceError","WalletOwnershipError","WalletCodeNotAcceptedError","WalletAmbiguousError"];
 
 export function describe(e:unknown):Failure{
@@ -25,7 +25,7 @@ export function describe(e:unknown):Failure{
     if(/timed out or was not allowed/.test(text))return {message:passkeys.NotAllowedError};
     if(/WebAuthn is not supported/.test(text))return {message:passkeys.NotSupportedError};
     if(accounts.includes(name as string))return {message:account};
-    if(/failed to fetch|load failed|network ?error/i.test(text))return {message:"Dropkey couldn’t reach Stellar. Check your connection and try again."};
+    if(/failed to fetch|load failed|network ?error/i.test(text))return {message:"Handavi couldn’t reach Stellar. Check your connection and try again."};
   }
   return {message:"Something went wrong. Reload the page and check before you try again."};
 }

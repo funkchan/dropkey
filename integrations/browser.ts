@@ -11,7 +11,7 @@ import {connected,keepWallet,remember} from "../apps/web/lib/memory.ts";
 import {perApproval} from "../apps/web/payouts.ts";
 import {appOrigin} from "../apps/web/lib/origin.ts";
 import {openAccount,resume,unfinished} from "./account.ts";
-import {distinctKeys,linkKey,linkMessage,messageSecret,passkeyInput,versionsOf} from "./keys.ts";
+import {distinctKeys,linkKey,linkMessage,messageOrigin,messageSecret,passkeyInput,versionsOf} from "./keys.ts";
 import {boundFragment,openFragment,openLink} from "./links.ts";
 import {operable,theme,walletIcon} from "./wallets.ts";
 import { Keypair, TransactionBuilder, addr, batchArgs, claimArgs, claimsOf, confirmed, createArgs, draftTerms, empty,
@@ -73,7 +73,7 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
   }
   const post=(url:string,body:object,signal?:AbortSignal)=>
     fetch(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body),signal}).catch(()=>undefined);
-  // One passkey prompt proves the passkey to Dropkey's server, to the passkey library, and gives the link
+  // One passkey prompt proves the passkey to Handavi's server, to the passkey library, and gives the link
   // secret. The server only has to answer when this browser has not opened the account before.
   async function signIn(kit:SmartAccountKit){
     const reply=await post(origin+"/api/lookup/challenge",{},AbortSignal.timeout(5000));
@@ -84,7 +84,7 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
     library.indexer={async lookupWalletCandidates(){
       const found=await post(origin+"/api/lookup/account",{challenge,response});
       if(!found?.ok&&found?.status!==404)throw notice(found?.status===429?"Too many people are signing in right now. Try again in a minute.":
-        "Dropkey couldn’t look up your account just now. Try again in a minute.");
+        "Handavi couldn’t look up your account just now. Try again in a minute.");
       const account:Account|undefined=found.ok?await found.json():undefined;
       // How an account was created never changes, so the answer is current at every ledger.
       return {schema:2,complete:true,indexedThroughLedger:Number.MAX_SAFE_INTEGER,candidates:account?[{contractId:account.contract,
@@ -104,7 +104,7 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
   }
   async function walletSecret(owner:string,version:number){
     report("links");prepare();
-    const message=linkMessage(origin,vault,version);
+    const message=linkMessage(messageOrigin(origin),vault,version);
     try{return messageSecret(owner,message,(await approval(wallets.signMessage(message,{networkPassphrase:network,address:owner}))).signedMessage);}
     catch(e){
       if((e as {code?:unknown}).code==="cancelled")throw e;
@@ -143,7 +143,7 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
   async function sponsored(target:string,method:string,args:xdr.ScVal[],landed?:()=>Promise<string|undefined>){
     if(!kit)throw notice("Connect a passkey first.");
     const {func,result}=await simulate(target,method,args);
-    if(result.auth.length!==1)throw notice("Stellar asked for an approval Dropkey doesn’t know, so nothing was sent.");
+    if(result.auth.length!==1)throw notice("Stellar asked for an approval Handavi doesn’t know, so nothing was sent.");
     const auth=await kit.signAuthEntry(result.auth[0].toXdr("base64"),{
       contextRuleIds:Array(calls(result.auth[0].rootInvocation)).fill(0), expiration:(await latest()).sequence+100
     });
@@ -175,7 +175,7 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
     },
     async passkey(mode){
       if(!wasm||!verifier)throw notice("Passkey contracts are not configured.");
-      if(location.origin!==origin)throw notice("Passkeys only work on "+origin+". Open Dropkey there.");
+      if(location.origin!==origin)throw notice("Passkeys only work on "+origin+". Open Handavi there.");
       kit??=new SmartAccountKit({rpcUrl:url,rpId:new URL(origin).hostname,allowedOrigins:[origin],networkPassphrase:network,accountWasmHash:wasm,
         webauthnVerifierAddress:verifier,storage,relayerUrl:relay,
         webAuthn:{
@@ -196,7 +196,7 @@ export function connect(config:Config,report:(progress:Progress)=>void=()=>{}):C
           // The chosen passkey belongs to an account whose setup never finished.
           const pending=absent&&await unfinished(kit);
           if(pending)return resume(kit,storage,pending,birth);
-          if(absent)throw notice("This passkey has no Dropkey account yet. Claim a drop to create one, or choose another passkey.");
+          if(absent)throw notice("This passkey has no Handavi account yet. Claim a drop to create one, or choose another passkey.");
           throw e;
         }
       }

@@ -4,10 +4,12 @@ import {preview,site} from "../lib/metadata";
 import "./style.css";
 
 export const metadata:Metadata={
-  ...preview("/","Dropkey · Send money by link"),
+  ...preview("/","Handavi · Send money by link"),
   metadataBase:new URL(site),
+  applicationName:"Handavi",
+  manifest:"/manifest.webmanifest",
   icons:{
-    icon:[{url:"/brand/favicon-32x32.png",sizes:"32x32",type:"image/png"},{url:"/brand/dropkey-favicon-32.svg",type:"image/svg+xml"}],
+    icon:[{url:"/favicon.ico",sizes:"any"},{url:"/brand/favicon-32x32.png",sizes:"32x32",type:"image/png"}],
     apple:{url:"/brand/apple-touch-icon.png",sizes:"180x180"}
   }
 };

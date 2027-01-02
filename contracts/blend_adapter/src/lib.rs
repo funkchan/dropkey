@@ -1,7 +1,7 @@
 #![no_std]
 use soroban_sdk::{contractclient, Address, Env};
 
-/// Dropkey interface, distinct from Blend's upstream pool ABI.
+/// Handavi interface, distinct from Blend's upstream pool ABI.
 /// Constructor fixes the trusted vault and pool. Both mutations require vault auth.
 #[contractclient(name = "AdapterClient")]
 pub trait Adapter {

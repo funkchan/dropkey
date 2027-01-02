@@ -1,16 +1,20 @@
-# Dropkey
+# Handavi
 
 **Send XLM, USDC or EURC on Stellar to one person or a whole list. They claim with a passkey and pay no gas.**
+
+Handavi is for people sending gifts, small teams paying contributors, and communities running giveaways.
 
 - **Recipient-bound, single-use claims.** Every claim is signed for one address and each address can claim once. Payout links are reserved when you fund them, so a forwarded link still pays only the person you named.
 - **Escrow the sender controls.** Funds wait in a Soroban vault with no admin withdrawal and no upgrade path. After expiry only the sender can take back what was not claimed.
 - **One person or a list.** Send a cash link, a first-come giveaway or a reward, or paste a CSV of addresses and amounts.
 - **Free claims.** Recipients need no wallet app, seed phrase or XLM. A passkey creates their Stellar smart account, and the same passkey opens it on their other devices. OpenZeppelin Channels pays the network fee, also for people who claim with a normal wallet.
-- **Links you can get again.** The sender's own signature recreates a link or a whole payout list from the dashboard. Dropkey never stores a link.
+- **Links you can get again.** The sender's own signature recreates a link or a whole payout list from the dashboard. Handavi never stores a link.
+
+Payments are real testnet transactions; nothing in the app is mocked.
 
 | | |
 | --- | --- |
-| Live app | <https://dropkey.funkchan.net> |
+| Live app | <https://handavi.funkchan.net> |
 | Network | Stellar Testnet |
 | Contract | [`CB6PJ34IN72YDGLVFJQ2ZRUCYSDTJKNLC7B7ZAN54KUVYFMYPZGH2RIS`](https://stellar.expert/explorer/testnet/contract/CB6PJ34IN72YDGLVFJQ2ZRUCYSDTJKNLC7B7ZAN54KUVYFMYPZGH2RIS) |
 | Payout helper | [`CDLRIP2XHY4LUGCTXQTAF7HHLJSH6NIAXX3LC7HJQ5M232CQGQZYGH35`](https://stellar.expert/explorer/testnet/contract/CDLRIP2XHY4LUGCTXQTAF7HHLJSH6NIAXX3LC7HJQ5M232CQGQZYGH35) |
@@ -56,18 +60,18 @@ npx wrangler secret put CHANNELS_API_KEY --config apps/web/wrangler.jsonc
 npm run deploy
 ```
 
-`CHANNELS_API_KEY` is the only secret. The build takes public values from `.env.example`, ignores `.env.local` and stops if a local secret appears in the bundle. For another domain, change it in `wrangler.jsonc` and `scripts/worker.sh`. Passkeys are tied to the domain, so moving it means recipients start with new passkeys.
+`CHANNELS_API_KEY` is the only secret. The build takes public values from `.env.example`, ignores `.env.local` and stops if a local secret appears in the bundle. For another domain, change it in `wrangler.jsonc` and `scripts/worker.sh`. Passkeys are tied to the domain, so moving it means recipients start with new passkeys. Testnet passkeys made on dropkey.funkchan.net start fresh on handavi.funkchan.net. Old links on dropkey.funkchan.net redirect to the same path and hash on handavi.funkchan.net.
 
 Two routes pay network fees, and both accept requests only from the app's own origin.
 
-- `/api/channels` sponsors Dropkey calls signed by verified passkey accounts. It allows 30 requests a minute per visitor and 60 in total.
+- `/api/channels` sponsors Handavi calls signed by verified passkey accounts. It allows 30 requests a minute per visitor and 60 in total.
 - `/api/claims` sponsors claims from ordinary wallets. It accepts exactly one signed `claim` on the vault that pays its own signer, expires within a minute and costs at most 0.05 XLM. The claim must pass a simulation first. It allows 10 requests a minute per visitor, 60 in total and 5 per account, and spends at most 10 XLM a day. Failed submissions count, and the same transaction is never sent twice.
 
 A synced passkey finds its account on a new device through `/api/lookup`. The server hands out a challenge that works once, for two minutes, and answers only a passkey that signed it for this site. It returns the transaction that created the account, which is public. It stores that transaction under the account's address, never overwrites it and never stores a credential ID. A credential ID on its own gets nothing, and the answer authorizes nothing: every payment is checked on-chain.
 
 Durable Objects keep the limits, challenges, daily budget and account records, so they hold across Worker instances and locations. Logs name a fixed reason for each refusal and never quote the request.
 
-A link's private key stays in the part of the URL after `#`, which browsers never send. Pages run only Dropkey's own scripts, styles and fonts, connect only to Stellar testnet, the two relays and the lookup, and send no referrer. [`apps/web/lib/page-policy.ts`](apps/web/lib/page-policy.ts) holds that policy. HTML is also marked `no-transform`, so Cloudflare does not add its analytics script.
+A link's private key stays in the part of the URL after `#`, which browsers never send. Pages run only Handavi's own scripts, styles and fonts, connect only to Stellar testnet, the two relays and the lookup, and send no referrer. [`apps/web/lib/page-policy.ts`](apps/web/lib/page-policy.ts) holds that policy. HTML is also marked `no-transform`, so Cloudflare does not add its analytics script.
 
 ## What is unfinished
 
@@ -81,7 +85,7 @@ A link's private key stays in the part of the URL after `#`, which browsers neve
 - A wallet must approve a sponsored claim within a minute. Slower signers, such as hardware wallets, can pay the fee of about 0.01 XLM themselves.
 - A passkey opens its account on a new device only if the password manager synced the passkey there.
 - Browser tests use a virtual passkey and a scripted wallet.
-- The npm audit reports 14 low findings, all from `elliptic`, which has no fixed release. The wallet kit installs it for a wallet that Dropkey does not offer, so it is not in the app.
+- The npm audit reports 14 low findings, all from `elliptic`, which has no fixed release. The wallet kit installs it for a wallet that Handavi does not offer, so it is not in the app.
 
 ## Code map
 

@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Bounty Trophy">
-  <path d="M7 4H17V9.5C17 12.5 14.8 14.8 12 14.8C9.2 14.8 7 12.5 7 9.5V4Z"/>
-  <path d="M7 6H4.5V8.5C4.5 10.2 5.6 11.4 7 11.8"/>
-  <path d="M17 6H19.5V8.5C19.5 10.2 18.4 11.4 17 11.8"/>
-  <path d="M12 14.8V19"/>
-  <path d="M8.5 19H15.5"/>
-</svg>
